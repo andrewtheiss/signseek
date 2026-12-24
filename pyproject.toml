@@ -1,0 +1,9 @@
+[project]
+name = "signseek"
+version = "0.1.0"
+description = "Ctrl+F for Signed Video — natural-pause ASL segmentation, IRIS 5 indexing, and dual-mode search."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

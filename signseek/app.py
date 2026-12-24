@@ -1,0 +1,325 @@
+"""FastAPI web application for SignSeek: Ctrl+F for Signed Video."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+
+from .config import Settings, load_settings
+from .iris_client import SignSpeakError, SignSpeakIrisClient
+from .models import SearchResponse, SignQueryResponse, VideoRecord
+from .search_engine import search_library
+from .segmenter import SegmentationConfig, segment_asl_video
+from .store import LibraryStore, export_markdown_notes, export_srt, export_vtt
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return slug[:40] or "asl-video"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    cfg = settings or load_settings()
+    store = LibraryStore(cfg.library_path)
+    iris = SignSpeakIrisClient(
+        api_key=cfg.sign_speak_api_key,
+        base_url=cfg.sign_speak_base_url,
+        telemetry_path=cfg.telemetry_path,
+        max_inline_bytes=cfg.max_inline_bytes,
+        poll_interval_sec=cfg.poll_interval_sec,
+        poll_timeout_sec=cfg.poll_timeout_sec,
+    )
+
+    app = FastAPI(
+        title="SignSeek",
+        description="Ctrl+F for Signed Video — natural-pause ASL segmentation, IRIS 5 indexing, and dual-mode visual search.",
+        version="0.1.0",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    static_dir = cfg.base_dir / "static"
+    static_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+    if cfg.sample_media_dir.exists():
+        app.mount("/media/samples", StaticFiles(directory=str(cfg.sample_media_dir)), name="sample_media")
+    app.mount("/media/uploads", StaticFiles(directory=str(cfg.uploads_dir)), name="upload_media")
+
+    @app.get("/", include_in_schema=False)
+    def root() -> FileResponse:
+        return FileResponse(str(static_dir / "index.html"))
+
+    @app.get("/api/status")
+    def get_status() -> dict:
+        videos = store.load_all()
+        total_segments = sum(len(v.segments) for v in videos)
+        live_segments = sum(1 for v in videos for s in v.segments if s.index_source == "iris5_live")
+        demo_segments = sum(1 for v in videos for s in v.segments if s.index_source == "demo_sample")
+        return {
+            "app": "SignSeek",
+            "version": "0.1.0",
+            "live_api_configured": iris.is_configured,
+            "api_base_url": cfg.sign_speak_base_url,
+            "default_model": cfg.default_model,
+            "query_model": cfg.query_model,
+            "video_count": len(videos),
+            "total_segments": total_segments,
+            "live_iris5_segments": live_segments,
+            "demo_sample_segments": demo_segments,
+        }
+
+    @app.get("/api/videos", response_model=list[VideoRecord])
+    def list_videos() -> list[VideoRecord]:
+        return store.load_all()
+
+    @app.get("/api/videos/{video_id}", response_model=VideoRecord)
+    def get_video(video_id: str) -> VideoRecord:
+        video = store.get(video_id)
+        if not video:
+            raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
+        return video
+
+    @app.post("/api/videos/upload", response_model=VideoRecord)
+    async def upload_and_segment_video(
+        file: UploadFile = File(...),
+        title: str = Form(""),
+        description: str = Form(""),
+        license_name: str = Form("User Consented Upload"),
+        min_segment_sec: float = Form(4.0),
+        max_segment_sec: float = Form(18.0),
+        auto_index: bool = Form(False),
+        model: str = Form(""),
+    ) -> VideoRecord:
+        if not file.filename:
+            raise HTTPException(status_code=400, detail="Missing filename.")
+        ext = Path(file.filename).suffix.lower() or ".mp4"
+        if ext not in {".mp4", ".webm", ".mov", ".mkv", ".ogv"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported video extension: {ext}")
+
+        clean_title = title.strip() or Path(file.filename).stem.replace("_", " ").replace("-", " ").title()
+        video_id = f"{_slugify(clean_title)}-{uuid.uuid4().hex[:6]}"
+        dest_path = cfg.uploads_dir / f"{video_id}{ext}"
+
+        with dest_path.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+
+        seg_cfg = SegmentationConfig(
+            min_segment_sec=max(2.0, min(min_segment_sec, 15.0)),
+            max_segment_sec=max(6.0, min(max_segment_sec, 60.0)),
+            export_clips=True,
+        )
+        try:
+            result = segment_asl_video(video_id, dest_path, cfg.clips_dir, seg_cfg)
+        except Exception as exc:
+            dest_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=422, detail=f"Failed to segment video: {exc}") from exc
+
+        record = VideoRecord(
+            video_id=video_id,
+            title=clean_title,
+            description=description.strip(),
+            license_name=license_name.strip() or "User Consented Upload",
+            video_path=str(dest_path),
+            media_url=f"/media/uploads/{dest_path.name}",
+            duration_sec=result.metadata.duration_sec,
+            width=result.metadata.width,
+            height=result.metadata.height,
+            fps=result.metadata.fps,
+            created_at=datetime.now(timezone.utc).isoformat(),
+            index_source="unindexed",
+            motion_profile=result.motion_profile,
+            segments=result.segments,
+        )
+
+        if auto_index and iris.is_configured:
+            record = _index_video_live(record, iris, model=model or cfg.default_model)
+
+        return store.upsert(record)
+
+    @app.post("/api/videos/{video_id}/index", response_model=VideoRecord)
+    def index_video_with_iris(
+        video_id: str,
+        model: str = Query(default=""),
+        hint: str = Query(default=""),
+    ) -> VideoRecord:
+        video = store.get(video_id)
+        if not video:
+            raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
+        if not iris.is_configured:
+            raise HTTPException(
+                status_code=503,
+                detail="SIGN_SPEAK_API_KEY is not set. Set SIGN_SPEAK_API_KEY in the server environment to run live IRIS 5 indexing.",
+            )
+        chosen_model = model.strip() or cfg.default_model
+        try:
+            updated = _index_video_live(video, iris, model=chosen_model, hint=hint.strip() or None)
+        except SignSpeakError as exc:
+            raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+        return store.upsert(updated)
+
+    @app.get("/api/search", response_model=SearchResponse)
+    def search_videos(
+        q: str = Query(..., min_length=1, description="Typed or signed search query"),
+        video_id: str | None = Query(default=None),
+        limit: int = Query(default=30, ge=1, le=100),
+    ) -> SearchResponse:
+        videos = store.load_all()
+        return search_library(videos, q, video_id=video_id, limit=limit)
+
+    @app.post("/api/search/sign", response_model=SignQueryResponse)
+    async def search_by_signed_clip(
+        file: UploadFile = File(...),
+        video_id: str | None = Form(default=None),
+        model: str = Form(default=""),
+        fallback_query: str = Form(default=""),
+    ) -> SignQueryResponse:
+        """Accept a short webcam or uploaded ASL query clip, recognize via IRIS 5, and search."""
+        started = time.monotonic()
+        ext = Path(file.filename or "query.webm").suffix.lower() or ".webm"
+        tmp_clip = cfg.uploads_dir / f"query_{uuid.uuid4().hex[:8]}{ext}"
+        with tmp_clip.open("wb") as out:
+            shutil.copyfileobj(file.file, out)
+
+        chosen_model = model.strip() or cfg.query_model
+        try:
+            if iris.is_configured:
+                try:
+                    res = iris.translate_video_file(
+                        tmp_clip,
+                        model=chosen_model,
+                        hint="Short ASL search query for video retrieval",
+                        response_format="json",
+                    )
+                    recognized = res.text
+                    search_res = search_library(store.load_all(), recognized, video_id=video_id)
+                    return SignQueryResponse(
+                        recognized_text=recognized,
+                        confidence=res.confidence,
+                        model=res.model,
+                        mode="iris5_live",
+                        iris_job_id=res.job_id,
+                        latency_ms=res.latency_ms,
+                        search=search_res,
+                    )
+                except SignSpeakError as exc:
+                    raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+            else:
+                # Honest offline demo fallback when SIGN_SPEAK_API_KEY is not configured.
+                demo_text = fallback_query.strip() or "lightning shelter"
+                search_res = search_library(store.load_all(), demo_text, video_id=video_id)
+                elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
+                return SignQueryResponse(
+                    recognized_text=demo_text,
+                    confidence=None,
+                    model=chosen_model,
+                    mode="demo_fallback",
+                    iris_job_id=None,
+                    latency_ms=elapsed_ms,
+                    search=search_res,
+                    note="Offline Demo Fallback: SIGN_SPEAK_API_KEY is not configured, so the clip was not sent to IRIS 5. Edit the recognized text box below to test search, or configure SIGN_SPEAK_API_KEY for live signed recognition.",
+                )
+        finally:
+            tmp_clip.unlink(missing_ok=True)
+
+    @app.get("/api/videos/{video_id}/export/{fmt}")
+    def export_video_notes(
+        video_id: str,
+        fmt: Literal["md", "json", "vtt", "srt"],
+    ):
+        video = store.get(video_id)
+        if not video:
+            raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
+        if fmt == "json":
+            return JSONResponse(
+                content=video.model_dump(mode="json"),
+                headers={"Content-Disposition": f'attachment; filename="{video_id}_notes.json"'},
+            )
+        if fmt == "md":
+            return PlainTextResponse(
+                content=export_markdown_notes(video),
+                media_type="text/markdown; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{video_id}_notes.md"'},
+            )
+        if fmt == "vtt":
+            return PlainTextResponse(
+                content=export_vtt(video),
+                media_type="text/vtt; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{video_id}.vtt"'},
+            )
+        return PlainTextResponse(
+            content=export_srt(video),
+            media_type="application/x-subrip; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{video_id}.srt"'},
+        )
+
+    @app.get("/api/telemetry")
+    def get_telemetry(limit: int = Query(default=50, ge=1, le=200)) -> dict:
+        if not cfg.telemetry_path.exists():
+            return {"count": 0, "total_input_seconds": 0.0, "entries": []}
+        lines = [ln for ln in cfg.telemetry_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        entries = [json.loads(ln) for ln in lines[-limit:]]
+        total_sec = sum(float(e.get("input_seconds") or 0.0) for e in entries)
+        return {
+            "count": len(lines),
+            "total_input_seconds": round(total_sec, 3),
+            "entries": list(reversed(entries)),
+        }
+
+    return app
+
+
+def _index_video_live(
+    video: VideoRecord,
+    iris: SignSpeakIrisClient,
+    *,
+    model: str,
+    hint: str | None = None,
+) -> VideoRecord:
+    updated_segments = []
+    for seg in video.segments:
+        clip_path = Path(seg.clip_path) if seg.clip_path else None
+        if not clip_path or not clip_path.exists():
+            updated_segments.append(seg)
+            continue
+        res = iris.translate_video_file(
+            clip_path,
+            model=model,
+            hint=hint or video.title,
+            response_format="json",
+            metadata={"video_id": video.video_id, "segment_id": seg.segment_id},
+        )
+        updated_segments.append(
+            seg.model_copy(
+                update={
+                    "transcript": res.text,
+                    "confidence": res.confidence,
+                    "iris_job_id": res.job_id,
+                    "iris_model": res.model,
+                    "index_source": "iris5_live",
+                    "input_seconds_billed": res.input_seconds,
+                }
+            )
+        )
+    return video.model_copy(
+        update={
+            "segments": updated_segments,
+            "index_source": "iris5_live",
+        }
+    )
+
+
+app = create_app()

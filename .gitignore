@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+data/uploads/
+data/clips/
+data/api_telemetry.jsonl
+sample_media/*.webm
+sample_media/*.ogv

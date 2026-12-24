@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignSeek — Ctrl+F for Signed Video</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">SS</div>
+      <div>
+        <h1>SignSeek</h1>
+        <p class="subtitle">Ctrl+F for Signed Video · Visual-First ASL Indexing via IRIS 5</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="apiModeBadge" class="badge badge-demo" title="Sign-Speak IRIS 5 connection status">Checking API…</span>
+      <button id="openUploadBtn" class="btn btn-secondary" type="button">+ Upload ASL Video</button>
+      <button id="openSignSearchBtn" class="btn btn-accent" type="button">Sign to Search</button>
+    </div>
+  </header>
+
+  <section class="search-bar-wrap" aria-label="Search signed videos">
+    <div class="search-bar">
+      <label class="sr-only" for="searchInput">Search signed video transcripts</label>
+      <span class="search-kbd" aria-hidden="true">Ctrl+F</span>
+      <input
+        id="searchInput"
+        type="search"
+        placeholder="Type a concept (e.g. lightning, shelter, 30 minutes, converter box, alphabet) or click Sign to Search…"
+        autocomplete="off"
+      />
+      <select id="searchScope" aria-label="Search scope">
+        <option value="current">Current Video</option>
+        <option value="all">All Library Videos</option>
+      </select>
+      <div class="match-nav" aria-live="polite">
+        <span id="matchCounter" class="match-counter">0 matches</span>
+        <button id="prevMatchBtn" class="btn btn-icon" type="button" title="Previous match (Shift+Enter or p)" disabled>&uarr;</button>
+        <button id="nextMatchBtn" class="btn btn-icon" type="button" title="Next match (Enter or n)" disabled>&darr;</button>
+      </div>
+    </div>
+    <div id="signedQueryBanner" class="signed-banner hidden" role="status">
+      <span class="badge badge-live" id="signedQueryMode">IRIS 5 Signed Query</span>
+      <label for="signedQueryEdit" class="signed-edit-label">Recognized query (editable):</label>
+      <input id="signedQueryEdit" type="text" class="signed-edit-input" />
+      <button id="applySignedQueryBtn" class="btn btn-primary btn-sm" type="button">Search</button>
+      <button id="dismissSignedBannerBtn" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
+      <p id="signedQueryNote" class="signed-note hidden"></p>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <aside class="sidebar" aria-label="ASL Video Library">
+      <div class="panel-header">
+        <h2>Video Library</h2>
+        <span id="libraryCount" class="muted">0 videos</span>
+      </div>
+      <ul id="videoList" class="video-list"></ul>
+
+      <div class="shortcuts-card">
+        <h3>Keyboard Shortcuts</h3>
+        <dl>
+          <div><dt><kbd>Ctrl+F</kbd> / <kbd>/</kbd></dt><dd>Focus search</dd></div>
+          <div><dt><kbd>Enter</kbd> / <kbd>n</kbd></dt><dd>Next match</dd></div>
+          <div><dt><kbd>Shift+Enter</kbd> / <kbd>p</kbd></dt><dd>Prev match</dd></div>
+          <div><dt><kbd>Space</kbd></dt><dd>Play / Pause</dd></div>
+          <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Prev / Next segment</dd></div>
+        </dl>
+      </div>
+    </aside>
+
+    <section class="player-column" aria-label="Video player and visual timeline">
+      <div class="video-header">
+        <div>
+          <h2 id="activeVideoTitle">Select a video</h2>
+          <p id="activeVideoMeta" class="muted"></p>
+        </div>
+        <div class="video-header-actions">
+          <button id="indexIrisBtn" class="btn btn-primary btn-sm" type="button" title="Run live Sign-Speak IRIS 5 recognition on all segments">
+            Index with IRIS 5
+          </button>
+          <div class="export-group" role="group" aria-label="Export timestamped notes">
+            <a id="exportMd" class="btn btn-secondary btn-sm" href="#" download>Export .md</a>
+            <a id="exportJson" class="btn btn-secondary btn-sm" href="#" download>.json</a>
+            <a id="exportVtt" class="btn btn-secondary btn-sm" href="#" download>.vtt</a>
+            <a id="exportSrt" class="btn btn-secondary btn-sm" href="#" download>.srt</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="video-stage">
+        <video id="videoPlayer" controls muted playsinline preload="metadata"></video>
+        <div id="visualCaptionOverlay" class="caption-overlay" aria-live="polite"></div>
+      </div>
+
+      <div class="controls-bar">
+        <div class="playback-left">
+          <button id="playPauseBtn" class="btn btn-secondary btn-sm" type="button">Play</button>
+          <span id="timeReadout" class="time-readout">00:00 / 00:00</span>
+        </div>
+        <div class="speed-group" role="group" aria-label="Playback speed">
+          <span class="muted">Speed:</span>
+          <button class="speed-btn" data-speed="0.5" type="button">0.5x</button>
+          <button class="speed-btn" data-speed="0.75" type="button">0.75x</button>
+          <button class="speed-btn active" data-speed="1" type="button">1x</button>
+          <button class="speed-btn" data-speed="1.25" type="button">1.25x</button>
+          <button class="speed-btn" data-speed="1.5" type="button">1.5x</button>
+        </div>
+      </div>
+
+      <div class="timeline-card">
+        <div class="timeline-header">
+          <span>Visual Timeline · Natural-Pause Segments &amp; Search Pins</span>
+          <span id="timelineLegend" class="muted">Click any segment or amber pin to jump</span>
+        </div>
+        <div id="timelineTrack" class="timeline-track" role="slider" aria-label="Visual video timeline" tabindex="0">
+          <canvas id="motionCanvas" class="motion-canvas" width="900" height="56"></canvas>
+          <div id="segmentBlocks" class="segment-blocks"></div>
+          <div id="matchPins" class="match-pins"></div>
+          <div id="playhead" class="playhead"></div>
+        </div>
+      </div>
+
+      <div id="licenseBar" class="license-bar"></div>
+    </section>
+
+    <aside class="inspector-column" aria-label="Search matches and indexed segments">
+      <div class="tabs" role="tablist">
+        <button id="tabSegments" class="tab active" role="tab" aria-selected="true" type="button">Segments</button>
+        <button id="tabMatches" class="tab" role="tab" aria-selected="false" type="button">Search Matches <span id="tabMatchCount" class="pill">0</span></button>
+      </div>
+      <div id="segmentsPane" class="pane"></div>
+      <div id="matchesPane" class="pane hidden"></div>
+    </aside>
+  </main>
+
+  <!-- Sign-to-Search Modal -->
+  <div id="signModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="signModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="signModalTitle">Sign to Search</h2>
+        <button id="closeSignModalBtn" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+      <p class="muted">Record a short ASL query (2–8 seconds) or upload a short signed clip. SignSeek sends it to IRIS 5, lets you confirm or edit the recognized text, and jumps straight to the matching timestamp.</p>
+
+      <div class="webcam-wrap">
+        <video id="webcamPreview" autoplay muted playsinline></video>
+        <canvas id="readinessCanvas" class="hidden" width="160" height="120"></canvas>
+        <div class="readiness-bar">
+          <span id="lightingBadge" class="badge badge-neutral">Lighting: Waiting…</span>
+          <span id="contrastBadge" class="badge badge-neutral">Clarity: Waiting…</span>
+          <span id="framingBadge" class="badge badge-neutral">Framing: Waiting…</span>
+        </div>
+      </div>
+
+      <div class="modal-controls">
+        <button id="startCamBtn" class="btn btn-secondary" type="button">Enable Camera</button>
+        <button id="recordSignBtn" class="btn btn-accent" type="button" disabled>Start Recording</button>
+        <button id="stopSignBtn" class="btn btn-danger" type="button" disabled>Stop &amp; Search</button>
+      </div>
+
+      <div class="divider">or upload a short signed query clip (.mp4 / .webm)</div>
+      <form id="signUploadForm" class="inline-form">
+        <input id="signClipInput" type="file" accept="video/mp4,video/webm,video/quicktime" />
+        <button class="btn btn-primary btn-sm" type="submit">Search Clip</button>
+      </form>
+      <p id="signModalStatus" class="status-msg"></p>
+    </div>
+  </div>
+
+  <!-- Upload Video Modal -->
+  <div id="uploadModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="uploadModalTitle">Upload &amp; Segment Consented ASL Video</h2>
+        <button id="closeUploadModalBtn" class="btn btn-ghost btn-sm" type="button">Close</button>
+      </div>
+      <form id="uploadForm" class="stack-form">
+        <label>
+          Video Title
+          <input id="uploadTitle" type="text" placeholder="e.g. Week 3 ASL Physics Notes" required />
+        </label>
+        <label>
+          Description (optional)
+          <input id="uploadDesc" type="text" placeholder="Short summary of the signed content" />
+        </label>
+        <label>
+          License / Consent Note
+          <input id="uploadLicense" type="text" value="User Consented Upload" required />
+        </label>
+        <div class="two-col">
+          <label>
+            Min Segment (sec)
+            <input id="uploadMinSec" type="number" min="2" max="15" step="0.5" value="4" />
+          </label>
+          <label>
+            Max Segment (sec)
+            <input id="uploadMaxSec" type="number" min="6" max="45" step="1" value="18" />
+          </label>
+        </div>
+        <label>
+          Video File (.mp4, .webm, .mov)
+          <input id="uploadFile" type="file" accept="video/*" required />
+        </label>
+        <label class="checkbox-row">
+          <input id="uploadAutoIndex" type="checkbox" />
+          Automatically index segments with IRIS 5 (requires SIGN_SPEAK_API_KEY)
+        </label>
+        <button type="submit" class="btn btn-primary">Segment Video</button>
+        <p id="uploadStatus" class="status-msg"></p>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
