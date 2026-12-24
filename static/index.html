@@ -17,7 +17,7 @@
     </div>
 
     <div class="topbar-actions">
-      <span id="apiModeBadge" class="badge badge-demo" title="Sign-Speak IRIS 5 connection status">Checking API…</span>
+      <span id="apiModeBadge" class="badge badge-demo" role="status" aria-live="polite">Checking API…</span>
       <button id="openUploadBtn" class="btn btn-secondary" type="button">+ Upload ASL Video</button>
       <button id="openSignSearchBtn" class="btn btn-accent" type="button">Sign to Search</button>
     </div>
@@ -30,7 +30,7 @@
       <input
         id="searchInput"
         type="search"
-        placeholder="Type a concept (e.g. lightning, shelter, 30 minutes, converter box, alphabet) or click Sign to Search…"
+        placeholder="Type a concept (e.g. lightning, shelter, 30 minutes, converter box, letter a) or click Sign to Search…"
         autocomplete="off"
       />
       <select id="searchScope" aria-label="Search scope">
@@ -43,11 +43,12 @@
         <button id="nextMatchBtn" class="btn btn-icon" type="button" title="Next match (Enter or n)" disabled>&darr;</button>
       </div>
     </div>
-    <div id="signedQueryBanner" class="signed-banner hidden" role="status">
+    <div id="signedQueryBanner" class="signed-banner hidden" role="status" aria-live="polite">
       <span class="badge badge-live" id="signedQueryMode">IRIS 5 Signed Query</span>
-      <label for="signedQueryEdit" class="signed-edit-label">Recognized query (editable):</label>
+      <label for="signedQueryEdit" class="signed-edit-label">AI-recognized query (editable):</label>
       <input id="signedQueryEdit" type="text" class="signed-edit-input" />
       <button id="applySignedQueryBtn" class="btn btn-primary btn-sm" type="button">Search</button>
+      <button id="resignQueryBtn" class="btn btn-accent btn-sm" type="button">Re-sign</button>
       <button id="dismissSignedBannerBtn" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
       <p id="signedQueryNote" class="signed-note hidden"></p>
     </div>
@@ -80,7 +81,7 @@
           <p id="activeVideoMeta" class="muted"></p>
         </div>
         <div class="video-header-actions">
-          <button id="indexIrisBtn" class="btn btn-primary btn-sm" type="button" title="Run live Sign-Speak IRIS 5 recognition on all segments">
+          <button id="indexIrisBtn" class="btn btn-primary btn-sm" type="button" title="Run live Sign-Speak IRIS 5 recognition">
             Index with IRIS 5
           </button>
           <div class="export-group" role="group" aria-label="Export timestamped notes">
@@ -100,6 +101,7 @@
       <div class="controls-bar">
         <div class="playback-left">
           <button id="playPauseBtn" class="btn btn-secondary btn-sm" type="button">Play</button>
+          <button id="loopClipBtn" class="btn btn-secondary btn-sm" type="button" aria-pressed="false" title="Loop the active matched clip with context">Loop Clip: Off</button>
           <span id="timeReadout" class="time-readout">00:00 / 00:00</span>
         </div>
         <div class="speed-group" role="group" aria-label="Playback speed">
@@ -115,7 +117,7 @@
       <div class="timeline-card">
         <div class="timeline-header">
           <span>Visual Timeline · Natural-Pause Segments &amp; Search Pins</span>
-          <span id="timelineLegend" class="muted">Click any segment or amber pin to jump</span>
+          <span id="timelineLegend" class="muted">Click any segment or amber pin to jump (1.5s context pre-roll)</span>
         </div>
         <div id="timelineTrack" class="timeline-track" role="slider" aria-label="Visual video timeline" tabindex="0">
           <canvas id="motionCanvas" class="motion-canvas" width="900" height="56"></canvas>
@@ -145,7 +147,7 @@
         <h2 id="signModalTitle">Sign to Search</h2>
         <button id="closeSignModalBtn" class="btn btn-ghost btn-sm" type="button">Close</button>
       </div>
-      <p class="muted">Record a short ASL query (2–8 seconds) or upload a short signed clip. SignSeek sends it to IRIS 5, lets you confirm or edit the recognized text, and jumps straight to the matching timestamp.</p>
+      <p class="muted">Record a short ASL query (2–8 seconds) or upload a short signed clip. <strong>Privacy notice:</strong> When live IRIS 5 is active, your query clip is sent to Sign-Speak's API for recognition (temporary local files are deleted immediately after search). You can always confirm, edit, or re-sign.</p>
 
       <div class="webcam-wrap">
         <video id="webcamPreview" autoplay muted playsinline></video>
@@ -168,7 +170,7 @@
         <input id="signClipInput" type="file" accept="video/mp4,video/webm,video/quicktime" />
         <button class="btn btn-primary btn-sm" type="submit">Search Clip</button>
       </form>
-      <p id="signModalStatus" class="status-msg"></p>
+      <p id="signModalStatus" class="status-msg" aria-live="polite"></p>
     </div>
   </div>
 
@@ -203,15 +205,19 @@
           </label>
         </div>
         <label>
-          Video File (.mp4, .webm, .mov)
+          Video File (.mp4, .webm, .mov — max 100 MB)
           <input id="uploadFile" type="file" accept="video/*" required />
         </label>
         <label class="checkbox-row">
+          <input id="uploadConsent" type="checkbox" required />
+          I confirm all signers in this video consented to processing and indexing.
+        </label>
+        <label class="checkbox-row">
           <input id="uploadAutoIndex" type="checkbox" />
-          Automatically index segments with IRIS 5 (requires SIGN_SPEAK_API_KEY)
+          Automatically index with IRIS 5 (requires active Sign-Speak credits)
         </label>
         <button type="submit" class="btn btn-primary">Segment Video</button>
-        <p id="uploadStatus" class="status-msg"></p>
+        <p id="uploadStatus" class="status-msg" aria-live="polite"></p>
       </form>
     </div>
   </div>

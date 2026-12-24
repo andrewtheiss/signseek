@@ -3,17 +3,18 @@
 Verified against https://docs.sign-speak.com (OpenAPI v1):
 - Base URL: https://api.sign-speak.com/v1
 - Auth: Authorization: Bearer s8k_sk_...
+- Usage: GET /v1/usage?start_time=<unix_seconds>
 - Create translation: POST /v1/sign/translations -> 202 Accepted (status: queued)
 - Poll translation: GET /v1/sign/translations/{id} -> completed | failed | canceled
-- File upload (for >max_inline_bytes): POST /v1/files (purpose BEFORE file) -> poll GET /v1/files/{id}
-- Models: iris.5.glimpse | iris.5.glance | iris.5.view | iris.5.gaze
+- File upload (>max_inline_bytes): POST /v1/files (purpose BEFORE file) -> poll GET /v1/files/{id} -> DELETE /v1/files/{id} after use
 """
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import mimetypes
 import time
-import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +27,7 @@ from .models import TelemetryEntry
 
 TERMINAL_JOB_STATUSES = {"completed", "failed", "canceled"}
 TERMINAL_FILE_STATUSES = {"ready", "rejected"}
+NO_RETRY_ERROR_CODES = {"insufficient_credits", "quota_exceeded", "invalid_api_key", "wrong_key_type"}
 
 
 class SignSpeakError(RuntimeError):
@@ -47,16 +49,18 @@ class IrisTranslationResult:
     input_seconds: float | None
     latency_ms: float
     raw_response: dict[str, Any]
+    cached: bool = False
 
 
 class SignSpeakIrisClient:
-    """Async-job REST client for Sign-Speak IRIS 5 (/v1) with retries and telemetry logging."""
+    """Async-job REST client for Sign-Speak IRIS 5 (/v1) with hash caching, fail-fast billing checks, and telemetry."""
 
     def __init__(
         self,
         api_key: str | None,
         base_url: str = "https://api.sign-speak.com/v1",
         telemetry_path: Path | None = None,
+        cache_path: Path | None = None,
         max_inline_bytes: int = 20 * 1024 * 1024,
         poll_interval_sec: float = 1.5,
         poll_timeout_sec: float = 300.0,
@@ -66,6 +70,7 @@ class SignSpeakIrisClient:
         self._api_key = api_key.strip() if api_key else None
         self.base_url = base_url.rstrip("/")
         self.telemetry_path = telemetry_path
+        self.cache_path = cache_path
         self.max_inline_bytes = max_inline_bytes
         self.poll_interval_sec = poll_interval_sec
         self.poll_timeout_sec = poll_timeout_sec
@@ -94,6 +99,39 @@ class SignSpeakIrisClient:
         with self.telemetry_path.open("a", encoding="utf-8") as fh:
             fh.write(entry.model_dump_json() + "\n")
 
+    def _load_cache(self) -> dict[str, Any]:
+        if not self.cache_path or not self.cache_path.exists():
+            return {}
+        try:
+            return json.loads(self.cache_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return {}
+
+    def _save_cache_entry(self, key: str, job: dict[str, Any]) -> None:
+        if not self.cache_path:
+            return
+        cache = self._load_cache()
+        cache[key] = job
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.cache_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+        tmp.replace(self.cache_path)
+
+    @staticmethod
+    def _parse_error(resp: httpx.Response) -> tuple[str | None, str]:
+        code = None
+        msg = resp.text[:400]
+        try:
+            err_json = resp.json()
+            if isinstance(err_json, dict):
+                err_obj = err_json.get("error", err_json)
+                if isinstance(err_obj, dict):
+                    code = err_obj.get("code")
+                    msg = err_obj.get("message") or msg
+        except ValueError:
+            pass
+        return code, msg
+
     def _request_with_retry(
         self,
         client: httpx.Client,
@@ -101,6 +139,7 @@ class SignSpeakIrisClient:
         path: str,
         *,
         headers: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         files: list[tuple[str, Any]] | None = None,
     ) -> httpx.Response:
@@ -112,6 +151,7 @@ class SignSpeakIrisClient:
                     method,
                     url,
                     headers=headers,
+                    params=params,
                     json=json_body,
                     files=files,
                 )
@@ -122,25 +162,21 @@ class SignSpeakIrisClient:
                     continue
                 raise SignSpeakError(f"Network error calling Sign-Speak API: {exc}") from exc
 
-            if resp.status_code == 429 or resp.status_code >= 500:
-                if attempt < self.max_retries:
-                    retry_after = resp.headers.get("Retry-After")
-                    delay = float(retry_after) if (retry_after and retry_after.isdigit()) else min(2.0 ** attempt, 8.0)
-                    time.sleep(delay)
-                    continue
-
             if resp.status_code >= 400:
-                code = None
-                msg = resp.text[:400]
-                try:
-                    err_json = resp.json()
-                    if isinstance(err_json, dict):
-                        err_obj = err_json.get("error", err_json)
-                        if isinstance(err_obj, dict):
-                            code = err_obj.get("code")
-                            msg = err_obj.get("message") or msg
-                except ValueError:
-                    pass
+                code, msg = self._parse_error(resp)
+                # Fail fast on billing/quota/auth errors — never retry 402 or quota_exceeded.
+                if resp.status_code == 402 or code in NO_RETRY_ERROR_CODES:
+                    raise SignSpeakError(
+                        f"Sign-Speak API HTTP {resp.status_code} ({code or 'error'}): {msg}",
+                        status_code=resp.status_code,
+                        code=code,
+                    )
+                if (resp.status_code == 429 and code == "rate_limited") or resp.status_code >= 500:
+                    if attempt < self.max_retries:
+                        retry_after = resp.headers.get("Retry-After")
+                        delay = float(retry_after) if (retry_after and retry_after.isdigit()) else min(2.0 ** attempt, 8.0)
+                        time.sleep(min(delay, 15.0))
+                        continue
                 raise SignSpeakError(
                     f"Sign-Speak API HTTP {resp.status_code} ({code or 'error'}): {msg}",
                     status_code=resp.status_code,
@@ -148,6 +184,19 @@ class SignSpeakIrisClient:
                 )
             return resp
         raise SignSpeakError(f"Failed calling Sign-Speak API: {last_exc}")
+
+    def get_usage(self, lookback_days: int = 7) -> dict[str, Any]:
+        """Query GET /v1/usage using a valid Unix timestamp in seconds."""
+        start_time = int(time.time()) - max(1, min(lookback_days, 360)) * 86400
+        with httpx.Client(timeout=20.0, transport=self._transport) as client:
+            resp = self._request_with_retry(
+                client,
+                "GET",
+                "/usage",
+                headers=self._headers(),
+                params={"start_time": start_time},
+            )
+            return resp.json()
 
     def upload_file(self, client: httpx.Client, clip_path: Path) -> str:
         """Upload media via POST /v1/files (purpose BEFORE file) and wait until ready."""
@@ -184,6 +233,13 @@ class SignSpeakIrisClient:
             raise SignSpeakError(f"Uploaded file {file_id} rejected: {file_obj.get('error')}")
         return file_id
 
+    def delete_file(self, client: httpx.Client, file_id: str) -> None:
+        """Delete an uploaded remote file after translation so signer footage does not persist."""
+        try:
+            self._request_with_retry(client, "DELETE", f"/files/{file_id}", headers=self._headers())
+        except SignSpeakError:
+            pass
+
     def translate_video_file(
         self,
         clip_path: Path,
@@ -192,108 +248,135 @@ class SignSpeakIrisClient:
         hint: str | None = None,
         response_format: str = "json",
         metadata: dict[str, str] | None = None,
+        use_cache: bool = True,
     ) -> IrisTranslationResult:
         """Submit an ASL video clip to IRIS 5 via /v1/sign/translations and poll until completion."""
         if not clip_path.exists():
             raise FileNotFoundError(f"Clip not found: {clip_path}")
 
         started = time.monotonic()
-        clip_bytes = clip_path.stat().st_size
+        raw_bytes = clip_path.read_bytes()
+        clip_bytes = len(raw_bytes)
+        content_hash = hashlib.sha256(raw_bytes + model.encode("utf-8")).hexdigest()
+        idempotency_key = f"signseek-{content_hash[:32]}"
+
+        if use_cache:
+            cached_job = self._load_cache().get(content_hash)
+            if isinstance(cached_job, dict) and cached_job.get("status") == "completed":
+                usage = cached_job.get("usage") or {}
+                return IrisTranslationResult(
+                    job_id=cached_job["id"],
+                    model=cached_job.get("model") or model,
+                    text=(cached_job.get("text") or "").strip(),
+                    confidence=cached_job.get("confidence"),
+                    segments=cached_job.get("segments") or [],
+                    input_seconds=usage.get("input_seconds"),
+                    latency_ms=0.0,
+                    raw_response=cached_job,
+                    cached=True,
+                )
+
         mime_type = mimetypes.guess_type(str(clip_path))[0] or "video/mp4"
         job_id: str | None = None
+        uploaded_file_id: str | None = None
 
         try:
             with httpx.Client(timeout=60.0, transport=self._transport) as client:
-                if clip_bytes <= self.max_inline_bytes:
-                    b64_data = base64.b64encode(clip_path.read_bytes()).decode("ascii")
-                    media_input: dict[str, Any] = {"data": b64_data, "mime_type": mime_type}
-                else:
-                    file_id = self.upload_file(client, clip_path)
-                    media_input = {"file_id": file_id}
+                try:
+                    if clip_bytes <= self.max_inline_bytes:
+                        b64_data = base64.b64encode(raw_bytes).decode("ascii")
+                        media_input: dict[str, Any] = {"data": b64_data, "mime_type": mime_type}
+                    else:
+                        uploaded_file_id = self.upload_file(client, clip_path)
+                        media_input = {"file_id": uploaded_file_id}
 
-                payload: dict[str, Any] = {
-                    "model": model,
-                    "input": media_input,
-                    "response_format": response_format,
-                }
-                if hint:
-                    payload["hint"] = hint
-                if metadata:
-                    payload["metadata"] = metadata
+                    payload: dict[str, Any] = {
+                        "model": model,
+                        "input": media_input,
+                        "response_format": response_format,
+                    }
+                    if hint:
+                        payload["hint"] = hint
+                    if metadata:
+                        payload["metadata"] = metadata
 
-                create_resp = self._request_with_retry(
-                    client,
-                    "POST",
-                    "/sign/translations",
-                    headers={**self._headers(idempotency_key=str(uuid.uuid4())), "Content-Type": "application/json"},
-                    json_body=payload,
-                )
-                job = create_resp.json()
-                job_id = job["id"]
-                status = job.get("status", "queued")
-
-                deadline = time.monotonic() + self.poll_timeout_sec
-                while status not in TERMINAL_JOB_STATUSES:
-                    if time.monotonic() >= deadline:
-                        raise SignSpeakError(f"Timed out polling IRIS 5 job {job_id} after {self.poll_timeout_sec}s.")
-                    time.sleep(self.poll_interval_sec)
-                    poll_resp = self._request_with_retry(
+                    create_resp = self._request_with_retry(
                         client,
-                        "GET",
-                        f"/sign/translations/{job_id}",
-                        headers=self._headers(),
+                        "POST",
+                        "/sign/translations",
+                        headers={**self._headers(idempotency_key=idempotency_key), "Content-Type": "application/json"},
+                        json_body=payload,
                     )
-                    job = poll_resp.json()
-                    status = job.get("status", "processing")
+                    job = create_resp.json()
+                    job_id = job["id"]
+                    status = job.get("status", "queued")
 
-                elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
-                usage = job.get("usage") or {}
-                input_seconds = usage.get("input_seconds")
+                    deadline = time.monotonic() + self.poll_timeout_sec
+                    while status not in TERMINAL_JOB_STATUSES:
+                        if time.monotonic() >= deadline:
+                            raise SignSpeakError(f"Timed out polling IRIS 5 job {job_id} after {self.poll_timeout_sec}s.")
+                        time.sleep(self.poll_interval_sec)
+                        poll_resp = self._request_with_retry(
+                            client,
+                            "GET",
+                            f"/sign/translations/{job_id}",
+                            headers=self._headers(),
+                        )
+                        job = poll_resp.json()
+                        status = job.get("status", "processing")
 
-                if status != "completed":
-                    err_detail = job.get("error") or f"Job ended with status={status}"
+                    elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
+                    usage = job.get("usage") or {}
+                    input_seconds = usage.get("input_seconds")
+
+                    if status != "completed":
+                        err_detail = job.get("error") or f"Job ended with status={status}"
+                        self._record_telemetry(
+                            TelemetryEntry(
+                                timestamp=datetime.now(timezone.utc).isoformat(),
+                                endpoint="/sign/translations",
+                                method="POST",
+                                model=model,
+                                job_id=job_id,
+                                status_code=create_resp.status_code,
+                                status=status,
+                                latency_ms=elapsed_ms,
+                                input_seconds=input_seconds,
+                                clip_bytes=clip_bytes,
+                                error=str(err_detail),
+                            )
+                        )
+                        raise SignSpeakError(f"IRIS 5 job {job_id} did not complete ({status}): {err_detail}")
+
+                    self._save_cache_entry(content_hash, job)
                     self._record_telemetry(
                         TelemetryEntry(
                             timestamp=datetime.now(timezone.utc).isoformat(),
                             endpoint="/sign/translations",
                             method="POST",
-                            model=model,
+                            model=job.get("model") or model,
                             job_id=job_id,
-                            status_code=create_resp.status_code,
-                            status=status,
+                            status_code=200,
+                            status="completed",
                             latency_ms=elapsed_ms,
                             input_seconds=input_seconds,
                             clip_bytes=clip_bytes,
-                            error=str(err_detail),
                         )
                     )
-                    raise SignSpeakError(f"IRIS 5 job {job_id} did not complete ({status}): {err_detail}")
 
-                self._record_telemetry(
-                    TelemetryEntry(
-                        timestamp=datetime.now(timezone.utc).isoformat(),
-                        endpoint="/sign/translations",
-                        method="POST",
-                        model=job.get("model") or model,
+                    return IrisTranslationResult(
                         job_id=job_id,
-                        status_code=200,
-                        status="completed",
-                        latency_ms=elapsed_ms,
+                        model=job.get("model") or model,
+                        text=(job.get("text") or "").strip(),
+                        confidence=job.get("confidence"),
+                        segments=job.get("segments") or [],
                         input_seconds=input_seconds,
-                        clip_bytes=clip_bytes,
+                        latency_ms=elapsed_ms,
+                        raw_response=job,
                     )
-                )
-
-                return IrisTranslationResult(
-                    job_id=job_id,
-                    model=job.get("model") or model,
-                    text=(job.get("text") or "").strip(),
-                    confidence=job.get("confidence"),
-                    segments=job.get("segments") or [],
-                    input_seconds=input_seconds,
-                    latency_ms=elapsed_ms,
-                    raw_response=job,
-                )
+                finally:
+                    if uploaded_file_id:
+                        self.delete_file(client, uploaded_file_id)
         except Exception as exc:
             elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
             if not isinstance(exc, SignSpeakError) or job_id is None:
@@ -305,6 +388,7 @@ class SignSpeakIrisClient:
                         model=model,
                         job_id=job_id,
                         status_code=getattr(exc, "status_code", None),
+                        error_code=getattr(exc, "code", None),
                         status="error",
                         latency_ms=elapsed_ms,
                         clip_bytes=clip_bytes,

@@ -6,6 +6,8 @@
     matches: [],
     activeMatchIndex: -1,
     activeSegmentIndex: -1,
+    loopClip: false,
+    loopBounds: null,
     mediaStream: null,
     recorder: null,
     recordedChunks: [],
@@ -21,6 +23,7 @@
     videoPlayer: document.getElementById("videoPlayer"),
     visualCaptionOverlay: document.getElementById("visualCaptionOverlay"),
     playPauseBtn: document.getElementById("playPauseBtn"),
+    loopClipBtn: document.getElementById("loopClipBtn"),
     timeReadout: document.getElementById("timeReadout"),
     timelineTrack: document.getElementById("timelineTrack"),
     motionCanvas: document.getElementById("motionCanvas"),
@@ -48,6 +51,7 @@
     signedQueryEdit: document.getElementById("signedQueryEdit"),
     signedQueryNote: document.getElementById("signedQueryNote"),
     applySignedQueryBtn: document.getElementById("applySignedQueryBtn"),
+    resignQueryBtn: document.getElementById("resignQueryBtn"),
     dismissSignedBannerBtn: document.getElementById("dismissSignedBannerBtn"),
     signModal: document.getElementById("signModal"),
     openSignSearchBtn: document.getElementById("openSignSearchBtn"),
@@ -82,13 +86,32 @@
     els.toast.textContent = msg;
     els.toast.classList.remove("hidden");
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => els.toast.classList.add("hidden"), 3200);
+    showToast._t = setTimeout(() => els.toast.classList.add("hidden"), 3600);
   }
 
   function sourceLabel(src) {
     if (src === "iris5_live") return { text: "Live IRIS 5", cls: "badge-live" };
+    if (src === "human_corrected") return { text: "Human Corrected", cls: "badge-live" };
     if (src === "demo_sample") return { text: "Demo Sample", cls: "badge-demo" };
     return { text: "Unindexed", cls: "badge-neutral" };
+  }
+
+  function renderApiBadge(statusRes) {
+    const st = statusRes.api_state || "unconfigured";
+    els.apiModeBadge.title = statusRes.api_state_detail || "";
+    if (st === "ready") {
+      els.apiModeBadge.textContent = "IRIS 5 Live Verified (" + statusRes.default_model + ")";
+      els.apiModeBadge.className = "badge badge-live";
+    } else if (st === "credits_exhausted") {
+      els.apiModeBadge.textContent = "IRIS 5 Auth OK · 0 Credits (HTTP 402)";
+      els.apiModeBadge.className = "badge badge-demo";
+    } else if (st === "unverified") {
+      els.apiModeBadge.textContent = "IRIS 5 Key Set · Unverified";
+      els.apiModeBadge.className = "badge badge-demo";
+    } else {
+      els.apiModeBadge.textContent = "Demo Mode (Set SIGN_SPEAK_API_KEY)";
+      els.apiModeBadge.className = "badge badge-demo";
+    }
   }
 
   async function init() {
@@ -98,15 +121,7 @@
     ]);
     state.status = statusRes;
     state.videos = videosRes;
-
-    if (statusRes.live_api_configured) {
-      els.apiModeBadge.textContent = "IRIS 5 Live Ready (" + statusRes.default_model + ")";
-      els.apiModeBadge.className = "badge badge-live";
-    } else {
-      els.apiModeBadge.textContent = "Demo Mode (Set SIGN_SPEAK_API_KEY for Live IRIS 5)";
-      els.apiModeBadge.className = "badge badge-demo";
-    }
-
+    renderApiBadge(statusRes);
     renderLibrary();
     if (state.videos.length > 0) {
       selectVideo(state.videos[0].video_id);
@@ -140,7 +155,7 @@
     const badge = sourceLabel(vid.index_source);
     els.activeVideoMeta.innerHTML =
       fmtTime(vid.duration_sec) + " · " + vid.width + "x" + vid.height + " · " + vid.segments.length +
-      ' natural-pause segments · <span class="badge ' + badge.cls + '">' + badge.text + "</span>";
+      ' segments · <span class="badge ' + badge.cls + '">' + badge.text + "</span>";
 
     els.exportMd.href = "/api/videos/" + vid.video_id + "/export/md";
     els.exportJson.href = "/api/videos/" + vid.video_id + "/export/json";
@@ -211,11 +226,11 @@
       const div = document.createElement("div");
       div.className = "seg-block";
       div.style.width = ((seg.duration_sec / total) * 100) + "%";
-      div.title = "Segment " + (seg.segment_index + 1) + " (" + fmtTime(seg.start_sec) + " - " + fmtTime(seg.end_sec) + ", " + seg.split_reason.replace("_", " ") + ")";
+      div.title = "Segment " + (seg.segment_index + 1) + " (" + fmtTime(seg.start_sec) + " - " + fmtTime(seg.end_sec) + ")";
       div.innerHTML = '<span class="seg-block-label">' + fmtTime(seg.start_sec) + "</span>";
       div.addEventListener("click", (e) => {
         e.stopPropagation();
-        jumpTo(vid.video_id, seg.start_sec);
+        jumpTo(vid.video_id, seg.start_sec, seg.end_sec);
       });
       els.segmentBlocks.appendChild(div);
     }
@@ -228,15 +243,33 @@
       card.className = "seg-card";
       card.dataset.segIndex = String(seg.segment_index);
       const badge = sourceLabel(seg.index_source);
+      const conf = seg.confidence !== null && seg.confidence !== undefined ? " · conf " + seg.confidence.toFixed(2) : "";
       card.innerHTML =
         '<div class="card-top">' +
           '<span class="ts-chip">' + fmtTime(seg.start_sec) + " – " + fmtTime(seg.end_sec) + "</span>" +
-          '<span class="muted">Seg #' + (seg.segment_index + 1) + " · " + seg.split_reason.replace("_", " ") + "</span>" +
-          '<span class="badge ' + badge.cls + '">' + badge.text + "</span>" +
+          '<span class="badge ' + badge.cls + '">' + badge.text + conf + "</span>" +
+          '<button class="btn btn-ghost btn-sm edit-seg-btn" type="button" title="Correct AI translation">Edit</button>' +
         "</div>" +
         '<div class="card-text"></div>';
       card.querySelector(".card-text").textContent = seg.transcript || "(Unindexed — click Index with IRIS 5)";
-      card.addEventListener("click", () => jumpTo(vid.video_id, seg.start_sec));
+      card.addEventListener("click", () => jumpTo(vid.video_id, seg.start_sec, seg.end_sec));
+      card.querySelector(".edit-seg-btn").addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const updatedText = window.prompt("Correct translation for segment " + fmtTime(seg.start_sec) + ":", seg.transcript || "");
+        if (!updatedText || updatedText.trim() === seg.transcript) return;
+        const resp = await fetch("/api/videos/" + vid.video_id + "/segments/" + seg.segment_id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transcript: updatedText.trim() }),
+        });
+        if (resp.ok) {
+          const updatedVid = await resp.json();
+          const i = state.videos.findIndex((v) => v.video_id === updatedVid.video_id);
+          if (i >= 0) state.videos[i] = updatedVid;
+          selectVideo(updatedVid.video_id);
+          showToast("Saved human-corrected translation.");
+        }
+      });
       els.segmentsPane.appendChild(card);
     }
   }
@@ -264,17 +297,18 @@
     els.matchesPane.innerHTML = "";
     els.tabMatchCount.textContent = String(state.matches.length);
     if (state.matches.length === 0) {
-      els.matchesPane.innerHTML = '<p class="muted">No matching signed segments yet. Try typing a query or clicking Sign to Search.</p>';
+      els.matchesPane.innerHTML = '<p class="muted">No matching signed segments. Try another concept or click Sign to Search.</p>';
       return;
     }
     state.matches.forEach((m, idx) => {
       const card = document.createElement("div");
       card.className = "match-card" + (idx === state.activeMatchIndex ? " active" : "");
+      const badge = sourceLabel(m.index_source);
       card.innerHTML =
         '<div class="card-top">' +
           '<span class="ts-chip">' + fmtTime(m.start_sec) + "</span>" +
-          '<span class="muted">' + m.video_title.slice(0, 28) + "</span>" +
-          '<span class="badge badge-neutral">' + m.match_type + " · " + m.score.toFixed(2) + "</span>" +
+          '<span class="muted">' + m.video_title.slice(0, 22) + "</span>" +
+          '<span class="badge ' + badge.cls + '">' + m.match_type + " · " + m.score.toFixed(2) + "</span>" +
         "</div>" +
         '<div class="card-text">' + m.snippet_html + "</div>";
       card.addEventListener("click", () => activateMatch(idx));
@@ -286,11 +320,7 @@
     const n = state.matches.length;
     els.prevMatchBtn.disabled = n === 0;
     els.nextMatchBtn.disabled = n === 0;
-    if (n === 0) {
-      els.matchCounter.textContent = "0 matches";
-    } else {
-      els.matchCounter.textContent = (state.activeMatchIndex + 1) + " / " + n;
-    }
+    els.matchCounter.textContent = n === 0 ? "0 matches" : ((state.activeMatchIndex + 1) + " / " + n);
   }
 
   function activateMatch(idx) {
@@ -299,11 +329,14 @@
     const m = state.matches[idx];
     updateMatchCounter();
     renderMatchesList();
-    jumpTo(m.video_id, m.start_sec);
+    // 1.5s context pre-roll so signers see the natural lead-in
+    const preRollStart = Math.max(0, m.start_sec - 1.5);
+    jumpTo(m.video_id, preRollStart, m.end_sec + 1.0);
     renderMatchPins();
   }
 
-  function jumpTo(videoId, startSec) {
+  function jumpTo(videoId, startSec, endSec = null) {
+    state.loopBounds = endSec !== null ? { start: Math.max(0, startSec), end: endSec } : null;
     if (!state.activeVideo || state.activeVideo.video_id !== videoId) {
       selectVideo(videoId, startSec);
     } else {
@@ -348,10 +381,13 @@
     els.matchesPane.classList.toggle("hidden", isSeg);
   }
 
-  // Video playback & timeline sync
   els.videoPlayer.addEventListener("timeupdate", () => {
     const cur = els.videoPlayer.currentTime || 0;
     const dur = els.videoPlayer.duration || (state.activeVideo ? state.activeVideo.duration_sec : 0) || 1;
+    if (state.loopClip && state.loopBounds && cur >= state.loopBounds.end) {
+      els.videoPlayer.currentTime = state.loopBounds.start;
+      return;
+    }
     els.timeReadout.textContent = fmtTime(cur) + " / " + fmtTime(dur);
     els.playhead.style.left = Math.min(100, (cur / dur) * 100) + "%";
 
@@ -376,6 +412,13 @@
   els.playPauseBtn.addEventListener("click", () => {
     if (els.videoPlayer.paused) els.videoPlayer.play().catch(() => {});
     else els.videoPlayer.pause();
+  });
+
+  els.loopClipBtn.addEventListener("click", () => {
+    state.loopClip = !state.loopClip;
+    els.loopClipBtn.textContent = state.loopClip ? "Loop Clip: On" : "Loop Clip: Off";
+    els.loopClipBtn.setAttribute("aria-pressed", state.loopClip ? "true" : "false");
+    els.loopClipBtn.classList.toggle("btn-primary", state.loopClip);
   });
 
   els.timelineTrack.addEventListener("click", (e) => {
@@ -412,12 +455,12 @@
     activateMatch((state.activeMatchIndex - 1 + state.matches.length) % state.matches.length);
   });
 
-  // Keyboard shortcuts
   document.addEventListener("keydown", (e) => {
     const tag = (e.target && e.target.tagName || "").toLowerCase();
     const inInput = tag === "input" || tag === "textarea" || tag === "select";
 
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+    // Intercept Ctrl+F only when search input is not already focused (second press opens browser find).
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && document.activeElement !== els.searchInput) {
       e.preventDefault();
       els.searchInput.focus();
       els.searchInput.select();
@@ -430,13 +473,9 @@
     }
     if (e.target === els.searchInput && e.key === "Enter") {
       e.preventDefault();
-      if (state.matches.length === 0) {
-        runSearch(els.searchInput.value, true);
-      } else if (e.shiftKey) {
-        activateMatch((state.activeMatchIndex - 1 + state.matches.length) % state.matches.length);
-      } else {
-        activateMatch((state.activeMatchIndex + 1) % state.matches.length);
-      }
+      if (state.matches.length === 0) runSearch(els.searchInput.value, true);
+      else if (e.shiftKey) activateMatch((state.activeMatchIndex - 1 + state.matches.length) % state.matches.length);
+      else activateMatch((state.activeMatchIndex + 1) % state.matches.length);
       return;
     }
     if (inInput) return;
@@ -451,14 +490,13 @@
       activateMatch((state.activeMatchIndex - 1 + state.matches.length) % state.matches.length);
     } else if (e.key === "[" && state.activeVideo) {
       const prev = Math.max(0, state.activeSegmentIndex - 1);
-      jumpTo(state.activeVideo.video_id, state.activeVideo.segments[prev].start_sec);
+      jumpTo(state.activeVideo.video_id, state.activeVideo.segments[prev].start_sec, state.activeVideo.segments[prev].end_sec);
     } else if (e.key === "]" && state.activeVideo) {
       const next = Math.min(state.activeVideo.segments.length - 1, state.activeSegmentIndex + 1);
-      jumpTo(state.activeVideo.video_id, state.activeVideo.segments[next].start_sec);
+      jumpTo(state.activeVideo.video_id, state.activeVideo.segments[next].start_sec, state.activeVideo.segments[next].end_sec);
     }
   });
 
-  // Live IRIS 5 indexing trigger
   els.indexIrisBtn.addEventListener("click", async () => {
     if (!state.activeVideo) return;
     els.indexIrisBtn.disabled = true;
@@ -468,6 +506,8 @@
       const data = await resp.json();
       if (!resp.ok) {
         showToast(data.detail || "Live IRIS 5 indexing failed.");
+        const st = await fetch("/api/status").then((r) => r.json());
+        renderApiBadge(st);
       } else {
         const i = state.videos.findIndex((v) => v.video_id === data.video_id);
         if (i >= 0) state.videos[i] = data;
@@ -480,7 +520,6 @@
     }
   });
 
-  // Sign-to-Search Modal + Visual Framing/Lighting Readiness Check
   function stopCamera() {
     clearInterval(state.readinessTimer);
     if (state.mediaStream) {
@@ -542,7 +581,7 @@
   }
 
   async function submitSignedQueryBlob(blob, filename) {
-    els.signModalStatus.textContent = "Sending signed clip to IRIS 5…";
+    els.signModalStatus.textContent = "Uploading → Translating signed query via IRIS 5…";
     const fd = new FormData();
     fd.append("file", blob, filename);
     if (els.searchScope.value === "current" && state.activeVideo) {
@@ -581,6 +620,10 @@
   }
 
   els.openSignSearchBtn.addEventListener("click", () => {
+    els.signModalStatus.textContent = "";
+    els.signModal.classList.remove("hidden");
+  });
+  els.resignQueryBtn.addEventListener("click", () => {
     els.signModalStatus.textContent = "";
     els.signModal.classList.remove("hidden");
   });
@@ -638,7 +681,6 @@
     els.signedQueryBanner.classList.add("hidden");
   });
 
-  // Upload Video Modal
   els.openUploadBtn.addEventListener("click", () => {
     els.uploadStatus.textContent = "";
     els.uploadModal.classList.remove("hidden");
@@ -656,6 +698,7 @@
     fd.append("title", document.getElementById("uploadTitle").value);
     fd.append("description", document.getElementById("uploadDesc").value);
     fd.append("license_name", document.getElementById("uploadLicense").value);
+    fd.append("consent_confirmed", document.getElementById("uploadConsent").checked ? "true" : "false");
     fd.append("min_segment_sec", document.getElementById("uploadMinSec").value);
     fd.append("max_segment_sec", document.getElementById("uploadMaxSec").value);
     fd.append("auto_index", document.getElementById("uploadAutoIndex").checked ? "true" : "false");

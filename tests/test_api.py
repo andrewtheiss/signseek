@@ -11,12 +11,12 @@ from signseek.config import load_settings
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_ui_status_search_and_exports() -> None:
+def test_ui_status_search_edit_and_exports(monkeypatch) -> None:
+    monkeypatch.delenv("SIGN_SPEAK_API_KEY", raising=False)
     cfg = load_settings(ROOT)
     app = create_app(cfg)
     client = TestClient(app)
 
-    # Serves Deaf-first SPA cleanly
     r_home = client.get("/")
     assert r_home.status_code == 200
     assert "SignSeek" in r_home.text
@@ -25,21 +25,19 @@ def test_ui_status_search_and_exports() -> None:
     assert r_status.status_code == 200
     status = r_status.json()
     assert status["video_count"] >= 3
+    assert status["api_state"] == "unconfigured"
 
-    # Search works across seeded open-licensed videos
     r_search = client.get("/api/search", params={"q": "lightning"})
     assert r_search.status_code == 200
     sdata = r_search.json()
     assert sdata["total_matches"] >= 1
     vid_id = sdata["matches"][0]["video_id"]
 
-    # Export endpoints return valid notes/captions
     for fmt in ("md", "json", "vtt", "srt"):
         r_exp = client.get(f"/api/videos/{vid_id}/export/{fmt}")
         assert r_exp.status_code == 200
         assert len(r_exp.text) > 20
 
-    # Sign-to-search endpoint works cleanly in demo fallback when no key is set
     r_sign = client.post(
         "/api/search/sign",
         files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},

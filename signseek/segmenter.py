@@ -1,4 +1,4 @@
-"""Deterministic natural-pause ASL video segmenter using frame-to-frame motion energy."""
+"""Deterministic natural-pause ASL video segmenter using VFR-safe frame-to-frame motion energy."""
 from __future__ import annotations
 
 import subprocess
@@ -40,7 +40,7 @@ class SegmentationResult:
 
 
 def probe_video(video_path: Path) -> VideoMetadata:
-    """Read video dimensions, fps, and duration using OpenCV with ffprobe fallback."""
+    """Read video dimensions, fps, and duration using OpenCV with safe ffprobe fallback."""
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         raise ValueError(f"Could not open video file: {video_path}")
@@ -67,7 +67,10 @@ def probe_video(video_path: Path) -> VideoMetadata:
             ],
             text=True,
         ).strip()
-        duration = float(out)
+        try:
+            duration = float(out)
+        except ValueError:
+            duration = 0.0
     return VideoMetadata(
         duration_sec=round(duration, 3),
         width=width,
@@ -82,7 +85,7 @@ def compute_motion_energy(
     analysis_width: int = 320,
     smooth_window_sec: float = 0.8,
 ) -> tuple[np.ndarray, np.ndarray, VideoMetadata]:
-    """Compute normalized, smoothed frame-to-frame motion energy curve in [0, 1]."""
+    """Compute normalized, smoothed VFR-safe frame-to-frame motion energy curve in [0, 1]."""
     meta = probe_video(video_path)
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -96,6 +99,7 @@ def compute_motion_energy(
     timestamps: list[float] = []
     prev_gray: np.ndarray | None = None
     frame_idx = 0
+    last_t = -1.0
 
     try:
         while True:
@@ -109,7 +113,11 @@ def compute_motion_energy(
                     frame = cv2.resize(frame, (analysis_width, max(1, int(round(h * scale)))))
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 gray = cv2.GaussianBlur(gray, (5, 5), 0)
-                t_sec = frame_idx / native_fps
+
+                pos_msec = float(cap.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
+                t_sec = (pos_msec / 1000.0) if (pos_msec > 0.0 and (pos_msec / 1000.0) > last_t) else (frame_idx / native_fps)
+                last_t = t_sec
+
                 if prev_gray is None:
                     energies.append(0.0)
                 else:
@@ -126,6 +134,8 @@ def compute_motion_energy(
 
     raw = np.asarray(energies, dtype=np.float64)
     ts = np.asarray(timestamps, dtype=np.float64)
+    if meta.duration_sec <= 0.0 and len(ts) > 0:
+        meta = VideoMetadata(duration_sec=round(float(ts[-1]), 3), width=meta.width, height=meta.height, fps=meta.fps)
 
     win = max(1, int(round(smooth_window_sec * effective_fps)))
     if win % 2 == 0:

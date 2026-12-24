@@ -5,7 +5,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-IndexSource = Literal["iris5_live", "demo_sample", "unindexed"]
+IndexSource = Literal["iris5_live", "demo_sample", "human_corrected", "unindexed"]
+ApiState = Literal["unconfigured", "unverified", "ready", "credits_exhausted", "quota_exhausted", "error"]
 
 
 class SegmentRecord(BaseModel):
@@ -16,9 +17,10 @@ class SegmentRecord(BaseModel):
     duration_sec: float
     motion_valley_score: float = Field(ge=0.0, le=1.0)
     mean_motion: float = Field(ge=0.0, le=1.0, default=0.0)
-    split_reason: Literal["natural_pause", "max_duration_fallback", "video_end"] = "natural_pause"
+    split_reason: Literal["natural_pause", "max_duration_fallback", "video_end", "iris_native"] = "natural_pause"
     clip_path: str | None = None
     transcript: str = ""
+    reference_text: str | None = None
     confidence: float | None = None
     iris_job_id: str | None = None
     iris_model: str | None = None
@@ -81,6 +83,10 @@ class SignQueryResponse(BaseModel):
     note: str | None = None
 
 
+class SegmentEditRequest(BaseModel):
+    transcript: str = Field(min_length=1, max_length=4000)
+
+
 class TelemetryEntry(BaseModel):
     timestamp: str
     endpoint: str
@@ -88,6 +94,7 @@ class TelemetryEntry(BaseModel):
     model: str | None = None
     job_id: str | None = None
     status_code: int | None = None
+    error_code: str | None = None
     status: str
     latency_ms: float
     input_seconds: float | None = None
