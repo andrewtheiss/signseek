@@ -123,7 +123,7 @@ def test_bundled_library_is_portable_and_live():
     raw = json.loads((ROOT / "data" / "library.json").read_text(encoding="utf-8"))
     evidence = json.loads((ROOT / "data" / "live_iris5_evidence.json").read_text(encoding="utf-8"))
     jobs = {j["id"]: j for j in evidence["jobs"]}
-    assert len(raw) == 3
+    assert len(raw) == 4
     for v in raw:
         assert not Path(v["video_path"]).is_absolute()
         assert (ROOT / v["video_path"]).is_file()
@@ -170,7 +170,7 @@ def test_relocated_library_and_legacy_paths(tmp_path, monkeypatch):
 @pytest.mark.parametrize("text", ["", "Recognized text without timed segments."])
 def test_whole_video_without_segments_does_not_rebill(setup, text):
     _, _, store = setup
-    video = store.get("fcc-dtv-captioning")
+    video = store.get("deaf-community")
     calls = []
 
     class FakeIris:
@@ -190,7 +190,7 @@ def test_whole_video_without_segments_does_not_rebill(setup, text):
 
 def test_missing_segment_clips_fail_before_billing(setup):
     _, _, store = setup
-    video = store.get("nws-lightning-safety")
+    video = store.get("deaf-culture-intro")
 
     class FakeIris:
         def translate_video_file(self, path, **kwargs):
@@ -287,7 +287,7 @@ def test_frontend_renders_metadata_as_text(setup, tmp_path):
     videos = client.get("/api/videos").json()
     # Put the modified video first so the initial view renders it.
     videos.sort(key=lambda v: v["video_id"] != video.video_id)
-    matches = client.get("/api/search", params={"q": "American Sign Language"}).json()
+    matches = client.get("/api/search", params={"q": "spell the alphabet"}).json()
     fixture = tmp_path / "fixture.json"
     fixture.write_text(json.dumps({
         "videos": videos, "matches": matches, "status": client.get("/api/status").json()

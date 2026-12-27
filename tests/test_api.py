@@ -27,7 +27,7 @@ def test_ui_status_search_edit_and_exports(monkeypatch) -> None:
     assert status["video_count"] >= 3
     assert status["api_state"] == "unconfigured"
 
-    r_search = client.get("/api/search", params={"q": "lightning"})
+    r_search = client.get("/api/search", params={"q": "Deaf culture"})
     assert r_search.status_code == 200
     sdata = r_search.json()
     assert sdata["total_matches"] >= 1

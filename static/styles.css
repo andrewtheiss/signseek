@@ -277,3 +277,9 @@ mark { background: rgba(245, 158, 11, 0.35); color: #fef08a; padding: 0 2px; bor
   border: 1px solid var(--primary); border-radius: 8px; padding: 10px 14px; font-size: 0.88rem;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 60;
 }
+
+.signer-crop-options { margin-top: 12px; font-size: 0.9rem; }
+.signer-crop-options summary { cursor: pointer; }
+.signer-crop-options label { display: block; margin: 8px 0 4px; }
+.signer-crop-options input { width: 100%; max-width: 320px; padding: 8px; }
+.signer-crop-options p { margin: 6px 0 0; }

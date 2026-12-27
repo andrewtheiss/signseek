@@ -43,6 +43,7 @@ class VideoRecord(BaseModel):
     fps: float = 0.0
     created_at: str
     index_source: IndexSource = "unindexed"
+    signer_crop: str | None = None
     motion_profile: list[float] = Field(default_factory=list)
     segments: list[SegmentRecord] = Field(default_factory=list)
 

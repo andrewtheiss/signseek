@@ -30,7 +30,7 @@
       <input
         id="searchInput"
         type="search"
-        placeholder="Type a concept (e.g. lightning, cell phone, American Sign Language) or click Sign to Search…"
+        placeholder="Type a concept (e.g. Deaf culture, social media, American Sign Language) or click Sign to Search…"
         autocomplete="off"
       />
       <select id="searchScope" aria-label="Search scope">
@@ -128,6 +128,12 @@
       </div>
 
       <div id="licenseBar" class="license-bar"></div>
+      <details id="signerCropOptions" class="signer-crop-options">
+        <summary>Signer region for indexing (optional)</summary>
+        <label for="signerCropInput">Crop region: x, y, width, height (fractions from 0 to 1)</label>
+        <input id="signerCropInput" type="text" placeholder="0,0,0.6,1" aria-describedby="signerCropHelp" autocomplete="off">
+        <p id="signerCropHelp" class="muted">Only this region is sent to IRIS 5 when you click Index with IRIS 5. Include the signer's face and both hands throughout the video. Leave blank to send the full frame. Playback always shows the original video.</p>
+      </details>
     </section>
 
     <aside class="inspector-column" aria-label="Search matches and indexed segments">

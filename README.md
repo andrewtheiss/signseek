@@ -3,25 +3,50 @@
 SignSeek makes American Sign Language (ASL) lectures, study notes, and community videos searchable by timestamp—whether you type a query or sign one on camera. It translates ASL into English text and jumps to the matching moment in the original signed video.
 
 ## Core Capabilities
-1. **Natural-Pause ASL Segmentation (Deterministic):** Analyzes frame-to-frame motion energy with OpenCV to detect natural signing pauses, cutting cut-point motion energy by **44.1%** vs. naive 10-second fixed chunking (`EVALUATION.md`). Used for uploaded videos and optional per-segment indexing.
-2. **Sign-Speak IRIS 5 Integration (`/v1`):** Submits videos/clips to `POST https://api.sign-speak.com/v1/sign/translations` (`iris.5.gaze` for library indexing, `iris.5.glance` for signed queries) with content-hash caching, `Idempotency-Key`, fail-fast `402`/`quota_exceeded` handling, and cleanup of separately uploaded remote files. By default, videos up to 180 seconds are indexed whole using IRIS 5's native timed segments.
+1. **Natural-Pause ASL Segmentation (Deterministic):** Analyzes frame-to-frame motion energy with OpenCV to detect natural signing pauses, cutting cut-point motion energy by **56.1%** vs. naive 10-second fixed chunking (`EVALUATION.md`). Used for uploaded videos and optional per-segment indexing.
+2. **Sign-Speak IRIS 5 Integration (`/v1`):** Submits videos/clips to `POST https://api.sign-speak.com/v1/sign/translations` (`iris.5.gaze` for library indexing, `iris.5.glance` for signed queries) with content-hash caching, `Idempotency-Key`, fail-fast `402`/`quota_exceeded` handling, and cleanup of separately uploaded remote files. By default, new videos up to 180 seconds are indexed whole using IRIS 5's native timed segments. An optional signer-region crop sends only part of the frame for recognition.
 3. **Dual-Mode Search (Type-to-Search + Sign-to-Search):** Token-boundary exact phrase matching, Snowball stemming, curated synonyms, and bounded fuzzy matching with HTML-safe highlighting and a strict score floor.
 4. **Visual-First UX:** Zero audio reliance, high-contrast layout, motion-energy timeline scrubber with clickable match pins, a fixed **1.5-second pre-roll** for search matches (playback starts 1.5 seconds before the match, or at 0) & **Loop Clip** replay, webcam lighting/clarity/framing readiness checks, inline transcript correction (`human_corrected`), playback speed selector (`0.5x`–`1.5x`), and exports (`.md`, `.json`, `.vtt`, `.srt`).
+
+## Demo Library
+
+| Video | Duration | Transcript segments |
+| --- | ---: | ---: |
+| American Sign Language Manual Alphabet Demo | 45.1 s | 7 |
+| Introduction to Deaf Culture | 69.5 s | 6 |
+| The Deaf Community | 47.9 s | 7 |
+| CDC Parents Supporting Children | 262.9 s | 26 |
+
+These four videos were selected from seven ASL videos tested with live IRIS 5. `EVALUATION.md` records every tested video, including those excluded because recognition was poor or empty.
 
 ## Quantitative Summary (`EVALUATION.md`)
 
 | Angle | Metric | Measured Result |
 | --- | --- | --- |
-| **1. Natural-Pause Segmentation** | Cut-point motion energy vs. 10s fixed chunks (3 real ASL videos) | **-44.1%** (`0.2840` vs. `0.5081`; 12/15 natural pauses) |
-| **2. Search Retrieval** | 15-query benchmark built from the live transcripts | **100% P@1** (15/15), **91.7% Recall@3**, **1.0000 MRR@10**; literal substring baseline 33.3% P@1 |
-| **3. Live IRIS 5 Latency and Cost** | 3 whole videos (190.2 s), `iris.5.gaze` | **118.92 s** total (26.49–53.29 s per video), **$0.9509** |
-| **3. Live Signed Search** | 10 s public-domain clip, `iris.5.glance` | **24.89 s**, **$0.0209**, 1 matching segment |
+| **1. Natural-Pause Segmentation** | Cut-point motion energy vs. 10s fixed chunks (4 real ASL videos) | **-56.1%** (`0.3048` vs. `0.6937`; 28/36 natural pauses) |
+| **2. Search Retrieval** | 20-query benchmark on the current live transcripts | **90.0% P@1** (18/20), **85.0% Recall@3**, **0.9000 MRR@10**; literal substring baseline 30.0% P@1 |
+| **3. Live IRIS 5 Latency and Cost** | 4 current library videos (425.5 s), `iris.5.gaze` | **206.20 s** total (39.13–77.87 s per video), **$2.1273** |
+| **3. Live Signed Search** | 10 s clip from a separate video, `iris.5.glance` | **24.21 s**, **$0.0209**, 4 matching segments; first is the introduction to Deaf culture |
+| **4. Transcript Fidelity** | Comparison with reference captions or official transcripts | Content-word F1 **39.4%–86.3%**; word error rate **26.2%–103.3%** across the four library videos |
 
-The bundled library contains live IRIS 5 output. Two of the three videos returned transcripts (17 nonempty segments); the FCC video returned an empty transcript. The NWS lightning-safety transcript also differs substantially from the captions embedded in that video. Search scores measure retrieval over the stored transcripts, not translation accuracy. Including three redundant requests made before that fallback was removed and the signed-search test, the live run used **4.415 credits ($1.1038)**.
+The bundled library contains 46 unchanged live IRIS 5 transcript segments. Recognition captures the main topics of these videos but is not word-for-word: some passages are condensed, paraphrased, or incorrect. Search scores measure retrieval over the stored transcripts, not translation accuracy. Across all initial and subsequent tests, including excluded videos, Sign-Speak reported **16.554 credits ($4.1385)**.
 
 ## Quickstart
 
 Requires Python 3.11+ and FFmpeg (including `ffprobe`) for uploading and segmenting videos. The repository includes the indexed library, sample videos, and evaluation data, so no API key or seeding step is needed to browse and type searches.
+
+### Windows (PowerShell)
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn signseek.app:app --host 127.0.0.1 --port 8000
+```
+
+If PowerShell prevents activation, skip activation and use `.\.venv\Scripts\python.exe` in place of `python`.
+
+### macOS and Linux
 
 ```bash
 python3 -m venv .venv
@@ -32,20 +57,53 @@ pip install -r requirements.txt
 uvicorn signseek.app:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000` in your browser. Try searching for `American Sign Language` or `cell phone`.
+Open `http://127.0.0.1:8000` in your browser. Try searching for `American Sign Language`, `social media`, or `United Nations`.
 
 ### Live Sign-Speak IRIS 5
 
-```bash
-export SIGN_SPEAK_API_KEY="your-secret-key"
-uvicorn signseek.app:app --host 127.0.0.1 --port 8000
+Set the API key before starting the server.
+
+```powershell
+# Windows PowerShell
+$env:SIGN_SPEAK_API_KEY = "your-secret-key"
 ```
 
-This enables live signed search. To try it, upload `sample_media/nws_lightning_query.mp4` through **Sign to Search**.
+```bash
+# macOS and Linux
+export SIGN_SPEAK_API_KEY="your-secret-key"
+```
 
-To index the library again, run `python scripts/index_live_iris5.py`. The bundled cache reuses completed results for the same video and model. New requests consume Sign-Speak credits.
+This enables live signed search. To try it, upload `sample_media/deaf_culture_acquisition_query.mp4` through **Sign to Search**.
 
-`python scripts/seed_samples.py` recreates the original library with placeholder demo transcripts. It refuses to overwrite live or corrected transcripts unless you pass `--force`.
+To index the library again, run `python scripts/index_live_iris5.py`. The bundled cache reuses completed results for the same video and model. New requests consume Sign-Speak credits. Use `--video <video-id>` to index only one video. The CDC video was indexed whole even though it is longer than 180 seconds; automatic reindexing preserves that whole-video mode for this video.
+
+`python scripts/seed_samples.py` recreates the library with empty, unindexed segments. It refuses to overwrite live or corrected transcripts unless you pass `--force`.
+
+### Optional Signer-Region Cropping
+
+If a video places the signer beside slides, graphics, or captions, you can send only the signer region to IRIS 5. The region is `x,y,width,height`, expressed as fractions of the frame from 0 to 1. Include the face and both hands throughout the video. The same fixed region is used for the entire video, and playback and timestamps continue to refer to the original video.
+
+Preview a crop locally without making an API call:
+
+```bash
+python -m signseek.preprocess input.mp4 preview.mp4 --crop 0,0,0.6,1
+```
+
+Then index with that region:
+
+```bash
+python scripts/index_live_iris5.py --video <video-id> --crop 0,0,0.6,1
+```
+
+In the web app, open **Signer region for indexing (optional)** below the video, enter the region, and click **Index with IRIS 5**. The API accepts the same value:
+
+```text
+POST /api/videos/<video-id>/index?crop=0,0,0.6,1
+```
+
+The region is saved with the video and reused for later indexing. Clear the field in the web app, or pass `--crop none` (`crop=none` in the API), to return to the full frame. Cropping is off by default. In the NWS lightning-safety test, cropping did not substantially improve recognition; see `EVALUATION.md`.
+
+By default, SignSeek sends the video title to IRIS 5 as the `hint` parameter, which Sign-Speak documents as context such as names or topic. Pass `hint` to the indexing API to provide different context.
 
 ## Running Tests
 

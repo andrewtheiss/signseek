@@ -23,7 +23,11 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default="iris.5.gaze")
     parser.add_argument("--mode", choices=["auto", "whole", "segments"], default="auto")
+    parser.add_argument("--video", action="append", help="Index only this video ID; repeat to select several.")
+    parser.add_argument("--crop", default=None, help="Normalized x,y,width,height signer region, or 'none' to clear it.")
     args = parser.parse_args()
+    if args.crop and not args.video:
+        parser.error("--crop requires --video so the region is not applied to every video.")
 
     cfg = load_settings(ROOT)
     if not cfg.sign_speak_api_key:
@@ -40,9 +44,15 @@ def main() -> None:
 
     store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
     videos = store.load_all()
+    if args.video:
+        unknown = set(args.video) - {v.video_id for v in videos}
+        if unknown:
+            parser.error("Unknown video ID: " + ", ".join(sorted(unknown)))
     for i, vid in enumerate(videos):
+        if args.video and vid.video_id not in args.video:
+            continue
         print(f"\n=== Indexing {vid.video_id} ({vid.duration_sec:.1f}s) mode={args.mode} model={args.model} ===")
-        updated = _index_video_live(vid, iris, model=args.model, mode=args.mode)
+        updated = _index_video_live(vid, iris, model=args.model, mode=args.mode, crop=args.crop)
         videos[i] = updated
         store.save_all(videos)
         recognized = sum(1 for s in updated.segments if s.transcript.strip())

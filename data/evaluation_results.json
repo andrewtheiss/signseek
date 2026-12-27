@@ -2,28 +2,6 @@
   "angle1_segmentation": {
     "per_video": [
       {
-        "video_id": "nws-lightning-safety",
-        "duration_sec": 75.6,
-        "segments": 7,
-        "internal_cuts": 6,
-        "natural_pause_cuts": 6,
-        "mean_seg_dur_sec": 10.81,
-        "pause_cut_motion_energy": 0.2346,
-        "fixed_10s_cut_motion_energy": 0.4446,
-        "cut_motion_reduction_pct": 47.2
-      },
-      {
-        "video_id": "fcc-dtv-captioning",
-        "duration_sec": 69.4,
-        "segments": 7,
-        "internal_cuts": 6,
-        "natural_pause_cuts": 4,
-        "mean_seg_dur_sec": 9.91,
-        "pause_cut_motion_energy": 0.3731,
-        "fixed_10s_cut_motion_energy": 0.7166,
-        "cut_motion_reduction_pct": 47.9
-      },
-      {
         "video_id": "travis-asl-alphabet",
         "duration_sec": 45.1,
         "segments": 4,
@@ -33,49 +11,89 @@
         "pause_cut_motion_energy": 0.2047,
         "fixed_10s_cut_motion_energy": 0.3064,
         "cut_motion_reduction_pct": 33.2
+      },
+      {
+        "video_id": "deaf-culture-intro",
+        "duration_sec": 69.5,
+        "segments": 7,
+        "internal_cuts": 6,
+        "natural_pause_cuts": 6,
+        "mean_seg_dur_sec": 9.93,
+        "pause_cut_motion_energy": 0.3688,
+        "fixed_10s_cut_motion_energy": 0.8647,
+        "cut_motion_reduction_pct": 57.3
+      },
+      {
+        "video_id": "deaf-community",
+        "duration_sec": 47.9,
+        "segments": 5,
+        "internal_cuts": 4,
+        "natural_pause_cuts": 3,
+        "mean_seg_dur_sec": 9.58,
+        "pause_cut_motion_energy": 0.3245,
+        "fixed_10s_cut_motion_energy": 0.7434,
+        "cut_motion_reduction_pct": 56.4
+      },
+      {
+        "video_id": "cdc-parents-supporting-children",
+        "duration_sec": 262.9,
+        "segments": 24,
+        "internal_cuts": 23,
+        "natural_pause_cuts": 17,
+        "mean_seg_dur_sec": 10.95,
+        "pause_cut_motion_energy": 0.2977,
+        "fixed_10s_cut_motion_energy": 0.7066,
+        "cut_motion_reduction_pct": 57.9
       }
     ],
-    "overall_pause_cut_energy": 0.284,
-    "overall_fixed_10s_cut_energy": 0.5081,
-    "overall_cut_motion_reduction_pct": 44.1
+    "overall_pause_cut_energy": 0.3048,
+    "overall_fixed_10s_cut_energy": 0.6937,
+    "overall_cut_motion_reduction_pct": 56.1
   },
   "angle2_retrieval": {
     "index_sources": [
       "iris5_live"
     ],
-    "num_queries": 15,
-    "precision_at_1": 1.0,
-    "hit_at_3": 1.0,
-    "recall_at_3": 0.9167,
-    "mrr_at_10": 1.0,
+    "num_queries": 20,
+    "precision_at_1": 0.9,
+    "hit_at_3": 0.9,
+    "recall_at_3": 0.85,
+    "mrr_at_10": 0.9,
     "by_category": {
       "exact": {
-        "num_queries": 3,
+        "num_queries": 5,
         "precision_at_1": 1.0,
         "hit_at_3": 1.0,
         "recall_at_3": 1.0,
         "mrr_at_10": 1.0
       },
       "token": {
-        "num_queries": 3,
+        "num_queries": 4,
         "precision_at_1": 1.0,
         "hit_at_3": 1.0,
         "recall_at_3": 1.0,
         "mrr_at_10": 1.0
       },
       "stem": {
-        "num_queries": 3,
+        "num_queries": 4,
         "precision_at_1": 1.0,
         "hit_at_3": 1.0,
-        "recall_at_3": 0.9167,
+        "recall_at_3": 0.875,
         "mrr_at_10": 1.0
       },
       "synonym": {
-        "num_queries": 3,
+        "num_queries": 2,
         "precision_at_1": 1.0,
         "hit_at_3": 1.0,
-        "recall_at_3": 0.6667,
+        "recall_at_3": 0.75,
         "mrr_at_10": 1.0
+      },
+      "paraphrase": {
+        "num_queries": 2,
+        "precision_at_1": 0.0,
+        "hit_at_3": 0.0,
+        "recall_at_3": 0.0,
+        "mrr_at_10": 0.0
       },
       "fuzzy": {
         "num_queries": 3,
@@ -86,24 +104,27 @@
       }
     },
     "literal_substring_baseline": {
-      "num_queries": 15,
-      "precision_at_1": 0.3333,
-      "hit_at_3": 0.3333,
-      "recall_at_3": 0.3333,
-      "mrr_at_10": 0.3333
+      "num_queries": 20,
+      "precision_at_1": 0.3,
+      "hit_at_3": 0.3,
+      "recall_at_3": 0.3,
+      "mrr_at_10": 0.3
     },
     "legacy_demo_benchmark_on_current_library": {
       "num_queries": 15,
-      "precision_at_1": 0.0667,
-      "hit_at_3": 0.1333,
-      "recall_at_3": 0.1333,
-      "mrr_at_10": 0.1
+      "precision_at_1": 0.0,
+      "hit_at_3": 0.0,
+      "recall_at_3": 0.0,
+      "mrr_at_10": 0.0
+    },
+    "previous_live_benchmark_on_current_library": {
+      "num_queries": 15,
+      "precision_at_1": 0.3333,
+      "hit_at_3": 0.3333,
+      "recall_at_3": 0.3,
+      "mrr_at_10": 0.3333
     },
     "negative_queries": [
-      {
-        "query": "converter box",
-        "total_matches": 0
-      },
       {
         "query": "chocolate cake",
         "total_matches": 0
@@ -111,10 +132,18 @@
       {
         "query": "bicycle repair",
         "total_matches": 0
+      },
+      {
+        "query": "lightning shelter",
+        "total_matches": 0
+      },
+      {
+        "query": "quantum computing",
+        "total_matches": 0
       }
     ],
-    "negative_queries_with_no_matches": 3,
-    "median_search_ms": 3.245,
+    "negative_queries_with_no_matches": 4,
+    "median_search_ms": 13.442,
     "queries": [
       {
         "query": "American Sign Language",
@@ -139,25 +168,43 @@
             6
           ],
           [
-            "travis-asl-alphabet",
-            2
+            "deaf-culture-intro",
+            4
           ]
         ],
         "first_relevant_rank": 1,
         "recall_at_3": 1.0
       },
       {
-        "query": "cell phone",
+        "query": "social media",
         "category": "exact",
         "relevant": [
           [
-            "nws-lightning-safety",
+            "cdc-parents-supporting-children",
+            20
+          ]
+        ],
+        "top3": [
+          [
+            "cdc-parents-supporting-children",
+            20
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "United Nations",
+        "category": "exact",
+        "relevant": [
+          [
+            "deaf-community",
             5
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
+            "deaf-community",
             5
           ]
         ],
@@ -165,43 +212,71 @@
         "recall_at_3": 1.0
       },
       {
-        "query": "spell the alphabet",
+        "query": "role model",
         "category": "exact",
         "relevant": [
           [
-            "travis-asl-alphabet",
-            3
+            "cdc-parents-supporting-children",
+            23
           ]
         ],
         "top3": [
           [
-            "travis-asl-alphabet",
-            3
-          ],
-          [
-            "travis-asl-alphabet",
-            6
+            "cdc-parents-supporting-children",
+            23
           ]
         ],
         "first_relevant_rank": 1,
         "recall_at_3": 1.0
       },
       {
-        "query": "roof house",
+        "query": "parents calm confident",
         "category": "token",
         "relevant": [
           [
-            "nws-lightning-safety",
-            2
+            "cdc-parents-supporting-children",
+            3
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
-            2
-          ],
+            "cdc-parents-supporting-children",
+            3
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "beliefs traditions values",
+        "category": "token",
+        "relevant": [
           [
-            "nws-lightning-safety",
+            "deaf-culture-intro",
+            0
+          ]
+        ],
+        "top3": [
+          [
+            "deaf-culture-intro",
+            0
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "Anna Mindess",
+        "category": "token",
+        "relevant": [
+          [
+            "deaf-community",
+            1
+          ]
+        ],
+        "top3": [
+          [
+            "deaf-community",
             1
           ]
         ],
@@ -209,43 +284,25 @@
         "recall_at_3": 1.0
       },
       {
-        "query": "Deaf visual",
+        "query": "education hearing",
         "category": "token",
         "relevant": [
           [
-            "travis-asl-alphabet",
-            2
-          ]
-        ],
-        "top3": [
-          [
-            "travis-asl-alphabet",
-            2
-          ]
-        ],
-        "first_relevant_rank": 1,
-        "recall_at_3": 1.0
-      },
-      {
-        "query": "window driving",
-        "category": "token",
-        "relevant": [
-          [
-            "nws-lightning-safety",
+            "deaf-culture-intro",
             3
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
+            "deaf-culture-intro",
             3
           ],
           [
-            "nws-lightning-safety",
-            4
+            "travis-asl-alphabet",
+            2
           ],
           [
-            "nws-lightning-safety",
+            "deaf-culture-intro",
             5
           ]
         ],
@@ -253,60 +310,26 @@
         "recall_at_3": 1.0
       },
       {
-        "query": "cloud",
+        "query": "routines",
         "category": "stem",
         "relevant": [
           [
-            "nws-lightning-safety",
-            0
+            "cdc-parents-supporting-children",
+            21
+          ],
+          [
+            "cdc-parents-supporting-children",
+            22
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
-            0
+            "cdc-parents-supporting-children",
+            21
           ]
         ],
         "first_relevant_rank": 1,
-        "recall_at_3": 1.0
-      },
-      {
-        "query": "drive",
-        "category": "stem",
-        "relevant": [
-          [
-            "nws-lightning-safety",
-            3
-          ],
-          [
-            "nws-lightning-safety",
-            4
-          ],
-          [
-            "nws-lightning-safety",
-            5
-          ],
-          [
-            "nws-lightning-safety",
-            6
-          ]
-        ],
-        "top3": [
-          [
-            "nws-lightning-safety",
-            3
-          ],
-          [
-            "nws-lightning-safety",
-            4
-          ],
-          [
-            "nws-lightning-safety",
-            5
-          ]
-        ],
-        "first_relevant_rank": 1,
-        "recall_at_3": 0.75
+        "recall_at_3": 0.5
       },
       {
         "query": "spelling",
@@ -327,44 +350,56 @@
         "recall_at_3": 1.0
       },
       {
-        "query": "vehicle",
-        "category": "synonym",
+        "query": "exercise",
+        "category": "stem",
         "relevant": [
           [
-            "nws-lightning-safety",
-            1
+            "cdc-parents-supporting-children",
+            23
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
-            1
+            "cdc-parents-supporting-children",
+            23
           ]
         ],
         "first_relevant_rank": 1,
         "recall_at_3": 1.0
       },
       {
-        "query": "thunderstorm",
-        "category": "synonym",
+        "query": "connecting",
+        "category": "stem",
         "relevant": [
           [
-            "nws-lightning-safety",
-            0
+            "deaf-community",
+            3
           ],
           [
-            "nws-lightning-safety",
-            7
+            "deaf-community",
+            4
+          ],
+          [
+            "deaf-culture-intro",
+            5
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
-            0
+            "deaf-culture-intro",
+            5
+          ],
+          [
+            "deaf-community",
+            3
+          ],
+          [
+            "deaf-community",
+            4
           ]
         ],
         "first_relevant_rank": 1,
-        "recall_at_3": 0.5
+        "recall_at_3": 1.0
       },
       {
         "query": "fingerspelling",
@@ -401,54 +436,116 @@
         "recall_at_3": 0.5
       },
       {
-        "query": "earthquke",
-        "category": "fuzzy",
+        "query": "television",
+        "category": "synonym",
         "relevant": [
           [
-            "nws-lightning-safety",
-            1
+            "cdc-parents-supporting-children",
+            20
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
-            1
+            "cdc-parents-supporting-children",
+            20
           ]
         ],
         "first_relevant_rank": 1,
         "recall_at_3": 1.0
       },
       {
-        "query": "computr",
+        "query": "kids",
+        "category": "paraphrase",
+        "relevant": [
+          [
+            "cdc-parents-supporting-children",
+            8
+          ]
+        ],
+        "top3": [],
+        "first_relevant_rank": null,
+        "recall_at_3": 0.0
+      },
+      {
+        "query": "school",
+        "category": "paraphrase",
+        "relevant": [
+          [
+            "deaf-culture-intro",
+            3
+          ]
+        ],
+        "top3": [],
+        "first_relevant_rank": null,
+        "recall_at_3": 0.0
+      },
+      {
+        "query": "traditons",
         "category": "fuzzy",
         "relevant": [
           [
-            "nws-lightning-safety",
-            6
+            "deaf-culture-intro",
+            0
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
-            6
+            "deaf-culture-intro",
+            0
           ]
         ],
         "first_relevant_rank": 1,
         "recall_at_3": 1.0
       },
       {
-        "query": "lightnin",
+        "query": "disabilties",
         "category": "fuzzy",
         "relevant": [
           [
-            "nws-lightning-safety",
-            0
+            "deaf-community",
+            5
           ]
         ],
         "top3": [
           [
-            "nws-lightning-safety",
-            0
+            "deaf-community",
+            5
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "caregivrs",
+        "category": "fuzzy",
+        "relevant": [
+          [
+            "cdc-parents-supporting-children",
+            3
+          ]
+        ],
+        "top3": [
+          [
+            "cdc-parents-supporting-children",
+            3
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "minority",
+        "category": "exact",
+        "relevant": [
+          [
+            "deaf-culture-intro",
+            2
+          ]
+        ],
+        "top3": [
+          [
+            "deaf-culture-intro",
+            2
           ]
         ],
         "first_relevant_rank": 1,
@@ -541,41 +638,122 @@
         "cost_usd": 0.020854,
         "has_transcript": true,
         "confidence": 0.934519152307022
+      },
+      {
+        "job_id": "slrtx_77d11c23116748078d253fbba8a5cc17",
+        "video_id": "nws-lightning-safety",
+        "model": "iris.5.gaze",
+        "role": "cropped_video_experiment",
+        "status": "completed",
+        "input_seconds": 75.642,
+        "latency_sec": 56.188,
+        "cost_usd": 0.37821,
+        "has_transcript": true,
+        "confidence": 0.6989720908283144
+      },
+      {
+        "job_id": "slrtx_b75dc958567345afbea251989cfb76fa",
+        "video_id": "deaf-community",
+        "model": "iris.5.gaze",
+        "role": "whole_video_indexing",
+        "status": "completed",
+        "input_seconds": 47.881,
+        "latency_sec": 43.539,
+        "cost_usd": 0.239405,
+        "has_transcript": true,
+        "confidence": 0.806584121189495
+      },
+      {
+        "job_id": "slrtx_468ee42505ae484d8766bac6a991fd3a",
+        "video_id": "deaf-culture-intro",
+        "model": "iris.5.gaze",
+        "role": "whole_video_indexing",
+        "status": "completed",
+        "input_seconds": 69.536,
+        "latency_sec": 45.652,
+        "cost_usd": 0.34768,
+        "has_transcript": true,
+        "confidence": 0.6928325688856757
+      },
+      {
+        "job_id": "slrtx_e7b66f4e090e485da84ac2a9519895a0",
+        "video_id": "asl-tortoise-hare",
+        "model": "iris.5.gaze",
+        "role": "whole_video_indexing",
+        "status": "completed",
+        "input_seconds": 143.443,
+        "latency_sec": 73.249,
+        "cost_usd": 0.717215,
+        "has_transcript": true,
+        "confidence": 0.5598116740694465
+      },
+      {
+        "job_id": "slrtx_448e5deadf374deab24201462530abc5",
+        "video_id": "cdc-parents-supporting-children",
+        "model": "iris.5.gaze",
+        "role": "whole_video_indexing",
+        "status": "completed",
+        "input_seconds": 262.896,
+        "latency_sec": 77.875,
+        "cost_usd": 1.31448,
+        "has_transcript": true,
+        "confidence": 0.7619093835164475
+      },
+      {
+        "job_id": "slrtx_14182b451f0e462b8fefa86c9d24ec9e",
+        "video_id": null,
+        "model": "iris.5.glance",
+        "role": "signed_search",
+        "status": "completed",
+        "input_seconds": 8.008,
+        "latency_sec": 22.322,
+        "cost_usd": 0.016683,
+        "has_transcript": true,
+        "confidence": 0.9951049807512676
+      },
+      {
+        "job_id": "slrtx_48ac3cecee344071a28f93f3dd42a590",
+        "video_id": null,
+        "model": "iris.5.glance",
+        "role": "signed_search",
+        "status": "completed",
+        "input_seconds": 10.01,
+        "latency_sec": 24.209,
+        "cost_usd": 0.020854,
+        "has_transcript": true,
+        "confidence": 0.9447547018763208
       }
     ],
-    "whole_video_jobs": 3,
-    "whole_video_input_seconds": 190.187,
-    "whole_video_total_latency_sec": 118.916,
-    "whole_video_mean_latency_sec": 39.639,
-    "whole_video_latency_per_input_second": 0.625,
+    "whole_video_jobs": 7,
+    "whole_video_input_seconds": 713.943,
+    "whole_video_total_latency_sec": 359.231,
+    "whole_video_mean_latency_sec": 51.319,
+    "whole_video_latency_per_input_second": 0.503,
     "cost_usd_by_role": {
-      "whole_video_indexing": 0.950935,
+      "whole_video_indexing": 3.569715,
       "redundant_segment_fallback": 0.132,
-      "signed_search": 0.020854
+      "signed_search": 0.058391,
+      "cropped_video_experiment": 0.37821
     },
-    "total_calculated_cost_usd": 1.103789,
-    "reported_credits": 4.415,
-    "reported_cost_usd": 1.10375,
-    "reported_input_seconds": 226.597,
+    "total_calculated_cost_usd": 4.138316,
+    "reported_credits": 16.554,
+    "reported_cost_usd": 4.1385,
+    "reported_input_seconds": 844.013,
+    "current_library": {
+      "videos": 4,
+      "input_seconds": 425.458,
+      "total_latency_sec": 206.198,
+      "min_latency_sec": 39.132,
+      "max_latency_sec": 77.875,
+      "cost_usd": 2.12729
+    },
+    "rebuild_usage": {
+      "requests": 7,
+      "input_seconds": 617.416,
+      "credits": 12.139,
+      "cost_usd": 3.03475
+    },
     "coverage": [
-      {
-        "video_id": "nws-lightning-safety",
-        "segments": 10,
-        "nonempty_segments": 10,
-        "live_segments": 10,
-        "duration_sec": 75.642,
-        "transcribed_span_sec": 48.581,
-        "transcribed_span_pct": 64.2
-      },
-      {
-        "video_id": "fcc-dtv-captioning",
-        "segments": 1,
-        "nonempty_segments": 0,
-        "live_segments": 1,
-        "duration_sec": 69.4,
-        "transcribed_span_sec": 0,
-        "transcribed_span_pct": 0.0
-      },
       {
         "video_id": "travis-asl-alphabet",
         "segments": 7,
@@ -584,21 +762,190 @@
         "duration_sec": 45.145,
         "transcribed_span_sec": 35.303,
         "transcribed_span_pct": 78.2
+      },
+      {
+        "video_id": "deaf-culture-intro",
+        "segments": 6,
+        "nonempty_segments": 6,
+        "live_segments": 6,
+        "duration_sec": 69.536,
+        "transcribed_span_sec": 54.52,
+        "transcribed_span_pct": 78.4
+      },
+      {
+        "video_id": "deaf-community",
+        "segments": 7,
+        "nonempty_segments": 7,
+        "live_segments": 7,
+        "duration_sec": 47.881,
+        "transcribed_span_sec": 34.735,
+        "transcribed_span_pct": 72.5
+      },
+      {
+        "video_id": "cdc-parents-supporting-children",
+        "segments": 26,
+        "nonempty_segments": 26,
+        "live_segments": 26,
+        "duration_sec": 262.896,
+        "transcribed_span_sec": 190.323,
+        "transcribed_span_pct": 72.4
       }
     ],
     "signed_search": {
       "status_code": 200,
       "mode": "iris5_live",
       "model": "iris.5.glance",
-      "recognized_text": "Can it be raining? Can it be lightning?",
-      "latency_sec": 24.891,
-      "total_matches": 1,
+      "recognized_text": "Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture.",
+      "latency_sec": 24.209,
+      "total_matches": 4,
       "top_match": {
-        "video_id": "nws-lightning-safety",
+        "video_id": "deaf-culture-intro",
         "segment_index": 0,
-        "start_sec": 1.268,
-        "transcript": "Clouds, rain, thunder, lightning — a storm is coming."
+        "start_sec": 0.701,
+        "transcript": "Deaf culture is made up of beliefs, behaviors, arts, literature, traditions, values, and shared experiences."
       }
     }
+  },
+  "angle4_fidelity": {
+    "trials": [
+      {
+        "key": "travis",
+        "title": "American Sign Language Manual Alphabet Demo",
+        "variant": "full frame",
+        "decision": "included",
+        "job_id": "slrtx_8c66aa76ab1e47c79a9f2ba53a7ac6ad",
+        "reference": "data/references/travis_asl_alphabet.vtt",
+        "metrics": {
+          "reference_words": 61,
+          "hypothesis_words": 62,
+          "substitutions": 11,
+          "deletions": 2,
+          "insertions": 3,
+          "wer": 0.2623,
+          "content_word_precision": 0.8723,
+          "content_word_recall": 0.8542,
+          "content_word_f1": 0.8632,
+          "rouge_l_f1": 0.813
+        }
+      },
+      {
+        "key": "nws",
+        "title": "NWS Lightning Safety",
+        "variant": "full frame",
+        "decision": "excluded",
+        "job_id": "slrtx_c12d9c42909c4d9aa626dd495e52ae1c",
+        "reference": "data/references/nws_lightning_safety.vtt",
+        "metrics": {
+          "reference_words": 92,
+          "hypothesis_words": 72,
+          "substitutions": 66,
+          "deletions": 20,
+          "insertions": 0,
+          "wer": 0.9348,
+          "content_word_precision": 0.15,
+          "content_word_recall": 0.1034,
+          "content_word_f1": 0.1224,
+          "rouge_l_f1": 0.122
+        }
+      },
+      {
+        "key": "fcc",
+        "title": "FCC Closed Captioning and the DTV Transition",
+        "variant": "full frame",
+        "decision": "excluded",
+        "job_id": "slrtx_8c4afa57d70a415a8cfc779c82b4817c",
+        "reference": null,
+        "metrics": null
+      },
+      {
+        "key": "nws_crop",
+        "title": "NWS Lightning Safety",
+        "variant": "cropped to signer",
+        "decision": "excluded",
+        "job_id": "slrtx_77d11c23116748078d253fbba8a5cc17",
+        "reference": "data/references/nws_lightning_safety.vtt",
+        "metrics": {
+          "reference_words": 92,
+          "hypothesis_words": 89,
+          "substitutions": 85,
+          "deletions": 3,
+          "insertions": 0,
+          "wer": 0.9565,
+          "content_word_precision": 0.2,
+          "content_word_recall": 0.1552,
+          "content_word_f1": 0.1748,
+          "rouge_l_f1": 0.1436
+        }
+      },
+      {
+        "key": "community",
+        "title": "The Deaf Community",
+        "variant": "full frame",
+        "decision": "included",
+        "job_id": "slrtx_b75dc958567345afbea251989cfb76fa",
+        "reference": "data/references/deaf_community.vtt",
+        "metrics": {
+          "reference_words": 109,
+          "hypothesis_words": 77,
+          "substitutions": 41,
+          "deletions": 32,
+          "insertions": 0,
+          "wer": 0.6697,
+          "content_word_precision": 0.6591,
+          "content_word_recall": 0.4833,
+          "content_word_f1": 0.5577,
+          "rouge_l_f1": 0.4301
+        }
+      },
+      {
+        "key": "culture",
+        "title": "Introduction to Deaf Culture",
+        "variant": "full frame",
+        "decision": "included",
+        "job_id": "slrtx_468ee42505ae484d8766bac6a991fd3a",
+        "reference": "data/references/deaf_culture_intro.vtt",
+        "metrics": {
+          "reference_words": 177,
+          "hypothesis_words": 104,
+          "substitutions": 60,
+          "deletions": 73,
+          "insertions": 0,
+          "wer": 0.7514,
+          "content_word_precision": 0.6406,
+          "content_word_recall": 0.4141,
+          "content_word_f1": 0.5031,
+          "rouge_l_f1": 0.3488
+        }
+      },
+      {
+        "key": "tortoise",
+        "title": "The Tortoise and the Hare in American Sign Language",
+        "variant": "full frame",
+        "decision": "excluded",
+        "job_id": "slrtx_e7b66f4e090e485da84ac2a9519895a0",
+        "reference": null,
+        "metrics": null
+      },
+      {
+        "key": "cdc_parents",
+        "title": "CDC Parents Supporting Children",
+        "variant": "full frame",
+        "decision": "included",
+        "job_id": "slrtx_448e5deadf374deab24201462530abc5",
+        "reference": "data/references/cdc_parents_supporting_children.txt",
+        "metrics": {
+          "reference_words": 299,
+          "hypothesis_words": 378,
+          "substitutions": 214,
+          "deletions": 8,
+          "insertions": 87,
+          "wer": 1.0334,
+          "content_word_precision": 0.366,
+          "content_word_recall": 0.4277,
+          "content_word_f1": 0.3944,
+          "rouge_l_f1": 0.3131
+        }
+      }
+    ]
   }
 }

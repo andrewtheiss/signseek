@@ -1,0 +1,455 @@
+{
+  "recorded_date": "2026-12-27",
+  "rates_usd_per_minute": {
+    "iris.5.gaze": 0.3,
+    "iris.5.glance": 0.125
+  },
+  "usd_per_credit": 0.25,
+  "usage": {
+    "data": [
+      {
+        "api_key": null,
+        "credits": 4.332,
+        "end_time": 1798416000,
+        "input_seconds": 216.58700000000002,
+        "line": null,
+        "modality": null,
+        "model": "iris.5.gaze",
+        "requests": 6,
+        "reviewed_seconds": 0.0,
+        "start_time": 1798329600
+      },
+      {
+        "api_key": null,
+        "credits": 0.083,
+        "end_time": 1798416000,
+        "input_seconds": 10.01,
+        "line": null,
+        "modality": null,
+        "model": "iris.5.glance",
+        "requests": 1,
+        "reviewed_seconds": 0.0,
+        "start_time": 1798329600
+      }
+    ],
+    "object": "usage_report",
+    "quota": {
+      "input_seconds": {
+        "limit_seconds": 36000.0,
+        "used_seconds": 226.597
+      },
+      "period": "rolling_30d",
+      "reviewed_seconds": {
+        "limit_seconds": null,
+        "used_seconds": 0.0
+      }
+    }
+  },
+  "jobs": [
+    {
+      "caption_file": null,
+      "completed_at": 1798374675,
+      "confidence": 0.7306704461410629,
+      "created_at": 1798374628,
+      "error": null,
+      "id": "slrtx_c12d9c42909c4d9aa626dd495e52ae1c",
+      "language": "en",
+      "metadata": {
+        "mode": "whole",
+        "video_id": "nws-lightning-safety"
+      },
+      "model": "iris.5.gaze",
+      "object": "sign.translation",
+      "segments": [
+        {
+          "end": 17.584,
+          "id": "seg_ad942bd852154d7ea77bf1deca9ae6d0",
+          "start": 1.268,
+          "text": "Clouds, rain, thunder, lightning \u2014 a storm is coming."
+        },
+        {
+          "end": 26.159,
+          "id": "seg_de1ac36e720c4b07ac30ad60641dc852",
+          "start": 18.452,
+          "text": "If you feel an earthquake, get out of the house and get away from the car."
+        },
+        {
+          "end": 32.833,
+          "id": "seg_ed39e6c3cb4243d78d73e1de8cce3169",
+          "start": 28.862,
+          "text": "Don't sit on the roof of a house."
+        },
+        {
+          "end": 44.444,
+          "id": "seg_cc06f7bfa93a4aefaae7cd7f12b9494e",
+          "start": 39.806,
+          "text": "Do not look out the window while driving."
+        },
+        {
+          "end": 50.717,
+          "id": "seg_ae1c5acd9b0b4e1485119b4f176b1ea4",
+          "start": 46.747,
+          "text": "Do not wash your hands while driving."
+        },
+        {
+          "end": 55.122,
+          "id": "seg_a82398fd76e24230bb2fe8a0781fba77",
+          "start": 50.884,
+          "text": "Do not use your cell phone while driving."
+        },
+        {
+          "end": 57.124,
+          "id": "seg_f3d5db1be57646afa4ce0866fe1742b5",
+          "start": 55.289,
+          "text": "Do not use the computer while driving."
+        },
+        {
+          "end": 61.228,
+          "id": "seg_4ca9ec6b4591402185e88e74ece528f7",
+          "start": 58.592,
+          "text": "It was a dark and stormy night."
+        },
+        {
+          "end": 63.964,
+          "id": "seg_b17fbbc6e62f40ff887ce46b197fd1af",
+          "start": 62.262,
+          "text": "Wait,"
+        },
+        {
+          "end": 72.139,
+          "id": "seg_63743d86429e4cbdb3c67296b5453a8e",
+          "start": 70.571,
+          "text": "Let's go!"
+        }
+      ],
+      "sign_language": "ase",
+      "started_at": 1798374628,
+      "status": "completed",
+      "text": "Clouds, rain, thunder, lightning \u2014 a storm is coming. If you feel an earthquake, get out of the house and get away from the car. Don't sit on the roof of a house. Do not look out the window while driving. Do not wash your hands while driving. Do not use your cell phone while driving. Do not use the computer while driving. It was a dark and stormy night. Wait, Let's go!",
+      "usage": {
+        "input_seconds": 75.642
+      }
+    },
+    {
+      "caption_file": null,
+      "completed_at": 1798374701,
+      "confidence": null,
+      "created_at": 1798374678,
+      "error": null,
+      "id": "slrtx_8c4afa57d70a415a8cfc779c82b4817c",
+      "language": "en",
+      "metadata": {
+        "mode": "whole",
+        "video_id": "fcc-dtv-captioning"
+      },
+      "model": "iris.5.gaze",
+      "object": "sign.translation",
+      "segments": [],
+      "sign_language": "ase",
+      "started_at": 1798374678,
+      "status": "completed",
+      "text": "",
+      "usage": {
+        "input_seconds": 69.4
+      }
+    },
+    {
+      "caption_file": null,
+      "completed_at": 1798374718,
+      "confidence": null,
+      "created_at": 1798374704,
+      "error": null,
+      "id": "slrtx_59c4baeae23f40418cfb49c7020d981f",
+      "language": "en",
+      "metadata": {
+        "segment_id": "fcc-dtv-captioning_seg_000",
+        "video_id": "fcc-dtv-captioning"
+      },
+      "model": "iris.5.gaze",
+      "object": "sign.translation",
+      "segments": [],
+      "sign_language": "ase",
+      "started_at": 1798374704,
+      "status": "completed",
+      "text": "",
+      "usage": {
+        "input_seconds": 6.6
+      }
+    },
+    {
+      "caption_file": null,
+      "completed_at": 1798374734,
+      "confidence": null,
+      "created_at": 1798374720,
+      "error": null,
+      "id": "slrtx_a6fe00634e1843a8a6ff316b1713e798",
+      "language": "en",
+      "metadata": {
+        "segment_id": "fcc-dtv-captioning_seg_001",
+        "video_id": "fcc-dtv-captioning"
+      },
+      "model": "iris.5.gaze",
+      "object": "sign.translation",
+      "segments": [],
+      "sign_language": "ase",
+      "started_at": 1798374720,
+      "status": "completed",
+      "text": "",
+      "usage": {
+        "input_seconds": 6.8
+      }
+    },
+    {
+      "caption_file": null,
+      "completed_at": 1798374754,
+      "confidence": null,
+      "created_at": 1798374735,
+      "error": null,
+      "id": "slrtx_21fac71fe5ab4dad94fd4bf48283109d",
+      "language": "en",
+      "metadata": {
+        "segment_id": "fcc-dtv-captioning_seg_002",
+        "video_id": "fcc-dtv-captioning"
+      },
+      "model": "iris.5.gaze",
+      "object": "sign.translation",
+      "segments": [],
+      "sign_language": "ase",
+      "started_at": 1798374736,
+      "status": "completed",
+      "text": "",
+      "usage": {
+        "input_seconds": 13.0
+      }
+    },
+    {
+      "caption_file": null,
+      "completed_at": 1798374812,
+      "confidence": 0.9456982382709396,
+      "created_at": 1798374776,
+      "error": null,
+      "id": "slrtx_8c66aa76ab1e47c79a9f2ba53a7ac6ad",
+      "language": "en",
+      "metadata": {
+        "mode": "whole",
+        "video_id": "travis-asl-alphabet"
+      },
+      "model": "iris.5.gaze",
+      "object": "sign.translation",
+      "segments": [
+        {
+          "end": 1.201,
+          "id": "seg_04ebaf05951b427b871134447d3aeab1",
+          "start": 0.3,
+          "text": "Hello!"
+        },
+        {
+          "end": 5.072,
+          "id": "seg_b74a6ce8565b4b1790311736a118677b",
+          "start": 1.502,
+          "text": "ASL is American Sign Language."
+        },
+        {
+          "end": 9.343,
+          "id": "seg_4232229f39964dd7be3dad5ae43a6771",
+          "start": 5.772,
+          "text": "It is a visual language used by many Deaf and Hard of Hearing Americans."
+        },
+        {
+          "end": 20.287,
+          "id": "seg_21e4606236dd4250a8c80d92f94a3da9",
+          "start": 13.113,
+          "text": "It uses one hand to spell the alphabet, for example: A, B, C, D."
+        },
+        {
+          "end": 36.403,
+          "id": "seg_e9f2006e0bd0435796ee1b21aab99ff0",
+          "start": 21.588,
+          "text": "E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U..."
+        },
+        {
+          "end": 40.24,
+          "id": "seg_865dcba1532e4acb8908cf49df4fe959",
+          "start": 37.604,
+          "text": "W, X, Y, Z."
+        },
+        {
+          "end": 43.844,
+          "id": "seg_6c9020c75c8e4cba89a2d463e7e1617a",
+          "start": 41.208,
+          "text": "That's the alphabet in American Sign Language."
+        }
+      ],
+      "sign_language": "ase",
+      "started_at": 1798374776,
+      "status": "completed",
+      "text": "Hello! ASL is American Sign Language. It is a visual language used by many Deaf and Hard of Hearing Americans. It uses one hand to spell the alphabet, for example: A, B, C, D. E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U... W, X, Y, Z. That's the alphabet in American Sign Language.",
+      "usage": {
+        "input_seconds": 45.145
+      }
+    },
+    {
+      "caption_file": null,
+      "completed_at": 1798374848,
+      "confidence": 0.934519152307022,
+      "created_at": 1798374825,
+      "error": null,
+      "id": "slrtx_a1ef782e84894c49b6d1bec30226b17d",
+      "language": "en",
+      "metadata": null,
+      "model": "iris.5.glance",
+      "object": "sign.translation",
+      "segments": [
+        {
+          "end": 6.573,
+          "id": "seg_d2a26fb5347740ca972ac468cf165ec8",
+          "start": 5.138,
+          "text": "Can it be raining?"
+        },
+        {
+          "end": 8.308,
+          "id": "seg_8d07b74dd5124eaebcbdb06b4afe17fa",
+          "start": 6.74,
+          "text": "Can it be lightning?"
+        }
+      ],
+      "sign_language": "ase",
+      "started_at": 1798374825,
+      "status": "completed",
+      "text": "Can it be raining? Can it be lightning?",
+      "usage": {
+        "input_seconds": 10.01
+      }
+    }
+  ],
+  "telemetry": [
+    {
+      "timestamp": "2026-12-27T12:31:16.918442+00:00",
+      "endpoint": "/sign/translations",
+      "method": "POST",
+      "model": "iris.5.gaze",
+      "job_id": "slrtx_c12d9c42909c4d9aa626dd495e52ae1c",
+      "status_code": 200,
+      "error_code": null,
+      "status": "completed",
+      "latency_ms": 53288.54,
+      "input_seconds": 75.642,
+      "clip_bytes": 31536893,
+      "error": null
+    },
+    {
+      "timestamp": "2026-12-27T12:31:43.589422+00:00",
+      "endpoint": "/sign/translations",
+      "method": "POST",
+      "model": "iris.5.gaze",
+      "job_id": "slrtx_8c4afa57d70a415a8cfc779c82b4817c",
+      "status_code": 200,
+      "error_code": null,
+      "status": "completed",
+      "latency_ms": 26494.85,
+      "input_seconds": 69.4,
+      "clip_bytes": 1141904,
+      "error": null
+    },
+    {
+      "timestamp": "2026-12-27T12:31:59.848435+00:00",
+      "endpoint": "/sign/translations",
+      "method": "POST",
+      "model": "iris.5.gaze",
+      "job_id": "slrtx_59c4baeae23f40418cfb49c7020d981f",
+      "status_code": 200,
+      "error_code": null,
+      "status": "completed",
+      "latency_ms": 16258.15,
+      "input_seconds": 6.6,
+      "clip_bytes": 78791,
+      "error": null
+    },
+    {
+      "timestamp": "2026-12-27T12:32:14.921782+00:00",
+      "endpoint": "/sign/translations",
+      "method": "POST",
+      "model": "iris.5.gaze",
+      "job_id": "slrtx_a6fe00634e1843a8a6ff316b1713e798",
+      "status_code": 200,
+      "error_code": null,
+      "status": "completed",
+      "latency_ms": 15072.47,
+      "input_seconds": 6.8,
+      "clip_bytes": 83190,
+      "error": null
+    },
+    {
+      "timestamp": "2026-12-27T12:33:34.192492+00:00",
+      "endpoint": "/sign/translations",
+      "method": "POST",
+      "model": "iris.5.gaze",
+      "job_id": "slrtx_8c66aa76ab1e47c79a9f2ba53a7ac6ad",
+      "status_code": 200,
+      "error_code": null,
+      "status": "completed",
+      "latency_ms": 39132.38,
+      "input_seconds": 45.145,
+      "clip_bytes": 3111912,
+      "error": null
+    },
+    {
+      "timestamp": "2026-12-27T12:34:09.560466+00:00",
+      "endpoint": "/sign/translations",
+      "method": "POST",
+      "model": "iris.5.glance",
+      "job_id": "slrtx_a1ef782e84894c49b6d1bec30226b17d",
+      "status_code": 200,
+      "error_code": null,
+      "status": "completed",
+      "latency_ms": 24891.33,
+      "input_seconds": 10.01,
+      "clip_bytes": 770709,
+      "error": null
+    }
+  ],
+  "signed_search": {
+    "clip": "sample_media/nws_lightning_query.mp4",
+    "source": "sample_media/nws_lightning_safety.mp4",
+    "source_start_sec": 1.0,
+    "source_duration_sec": 10.0,
+    "status_code": 200,
+    "wall_seconds": 24.956,
+    "response": {
+      "recognized_text": "Can it be raining? Can it be lightning?",
+      "confidence": 0.934519152307022,
+      "model": "iris.5.glance",
+      "mode": "iris5_live",
+      "iris_job_id": "slrtx_a1ef782e84894c49b6d1bec30226b17d",
+      "latency_ms": 24891.33,
+      "search": {
+        "query": "Can it be raining? Can it be lightning?",
+        "normalized_query": "can it be raining can it be lightning",
+        "total_matches": 1,
+        "video_id_filter": null,
+        "matches": [
+          {
+            "video_id": "nws-lightning-safety",
+            "video_title": "Lightning Safety for the Deaf and Hard of Hearing Community",
+            "segment_id": "seg_ad942bd852154d7ea77bf1deca9ae6d0",
+            "segment_index": 0,
+            "start_sec": 1.268,
+            "end_sec": 17.584,
+            "duration_sec": 16.316,
+            "score": 0.4625,
+            "match_type": "token",
+            "matched_terms": [
+              "rain",
+              "lightning"
+            ],
+            "transcript": "Clouds, rain, thunder, lightning \u2014 a storm is coming.",
+            "snippet_html": "Clouds, <mark>rain</mark>, thunder, <mark>lightning</mark> \u2014 a storm is coming.",
+            "confidence": 0.7306704461410629,
+            "index_source": "iris5_live"
+          }
+        ]
+      },
+      "note": null
+    }
+  }
+}

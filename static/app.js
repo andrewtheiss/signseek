@@ -157,6 +157,11 @@
       fmtTime(vid.duration_sec) + " · " + vid.width + "x" + vid.height + " · " + vid.segments.length +
       ' segments · <span class="badge ' + badge.cls + '">' + badge.text + "</span>";
 
+    const cropInput = document.getElementById("signerCropInput");
+    if (cropInput && (changed || cropInput.dataset.saved !== (vid.signer_crop || ""))) {
+      cropInput.value = vid.signer_crop || "";
+      cropInput.dataset.saved = vid.signer_crop || "";
+    }
     els.exportMd.href = "/api/videos/" + vid.video_id + "/export/md";
     els.exportJson.href = "/api/videos/" + vid.video_id + "/export/json";
     els.exportVtt.href = "/api/videos/" + vid.video_id + "/export/vtt";
@@ -569,7 +574,12 @@
     els.indexIrisBtn.disabled = true;
     els.indexIrisBtn.textContent = "Indexing via IRIS 5…";
     try {
-      const resp = await fetch("/api/videos/" + state.activeVideo.video_id + "/index", { method: "POST" });
+      const cropInput = document.getElementById("signerCropInput");
+      const cropValue = cropInput ? cropInput.value.trim() : "";
+      const indexParams = new URLSearchParams();
+      if (cropInput) indexParams.set("crop", cropValue || "none");
+      const indexQuery = indexParams.toString();
+      const resp = await fetch("/api/videos/" + state.activeVideo.video_id + "/index" + (indexQuery ? "?" + indexQuery : ""), { method: "POST" });
       const data = await resp.json();
       if (!resp.ok) {
         showToast(data.detail || "Live IRIS 5 indexing failed.");

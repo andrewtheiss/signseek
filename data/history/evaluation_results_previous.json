@@ -1,0 +1,604 @@
+{
+  "angle1_segmentation": {
+    "per_video": [
+      {
+        "video_id": "nws-lightning-safety",
+        "duration_sec": 75.6,
+        "segments": 7,
+        "internal_cuts": 6,
+        "natural_pause_cuts": 6,
+        "mean_seg_dur_sec": 10.81,
+        "pause_cut_motion_energy": 0.2346,
+        "fixed_10s_cut_motion_energy": 0.4446,
+        "cut_motion_reduction_pct": 47.2
+      },
+      {
+        "video_id": "fcc-dtv-captioning",
+        "duration_sec": 69.4,
+        "segments": 7,
+        "internal_cuts": 6,
+        "natural_pause_cuts": 4,
+        "mean_seg_dur_sec": 9.91,
+        "pause_cut_motion_energy": 0.3731,
+        "fixed_10s_cut_motion_energy": 0.7166,
+        "cut_motion_reduction_pct": 47.9
+      },
+      {
+        "video_id": "travis-asl-alphabet",
+        "duration_sec": 45.1,
+        "segments": 4,
+        "internal_cuts": 3,
+        "natural_pause_cuts": 2,
+        "mean_seg_dur_sec": 11.29,
+        "pause_cut_motion_energy": 0.2047,
+        "fixed_10s_cut_motion_energy": 0.3064,
+        "cut_motion_reduction_pct": 33.2
+      }
+    ],
+    "overall_pause_cut_energy": 0.284,
+    "overall_fixed_10s_cut_energy": 0.5081,
+    "overall_cut_motion_reduction_pct": 44.1
+  },
+  "angle2_retrieval": {
+    "index_sources": [
+      "iris5_live"
+    ],
+    "num_queries": 15,
+    "precision_at_1": 1.0,
+    "hit_at_3": 1.0,
+    "recall_at_3": 0.9167,
+    "mrr_at_10": 1.0,
+    "by_category": {
+      "exact": {
+        "num_queries": 3,
+        "precision_at_1": 1.0,
+        "hit_at_3": 1.0,
+        "recall_at_3": 1.0,
+        "mrr_at_10": 1.0
+      },
+      "token": {
+        "num_queries": 3,
+        "precision_at_1": 1.0,
+        "hit_at_3": 1.0,
+        "recall_at_3": 1.0,
+        "mrr_at_10": 1.0
+      },
+      "stem": {
+        "num_queries": 3,
+        "precision_at_1": 1.0,
+        "hit_at_3": 1.0,
+        "recall_at_3": 0.9167,
+        "mrr_at_10": 1.0
+      },
+      "synonym": {
+        "num_queries": 3,
+        "precision_at_1": 1.0,
+        "hit_at_3": 1.0,
+        "recall_at_3": 0.6667,
+        "mrr_at_10": 1.0
+      },
+      "fuzzy": {
+        "num_queries": 3,
+        "precision_at_1": 1.0,
+        "hit_at_3": 1.0,
+        "recall_at_3": 1.0,
+        "mrr_at_10": 1.0
+      }
+    },
+    "literal_substring_baseline": {
+      "num_queries": 15,
+      "precision_at_1": 0.3333,
+      "hit_at_3": 0.3333,
+      "recall_at_3": 0.3333,
+      "mrr_at_10": 0.3333
+    },
+    "legacy_demo_benchmark_on_current_library": {
+      "num_queries": 15,
+      "precision_at_1": 0.0667,
+      "hit_at_3": 0.1333,
+      "recall_at_3": 0.1333,
+      "mrr_at_10": 0.1
+    },
+    "negative_queries": [
+      {
+        "query": "converter box",
+        "total_matches": 0
+      },
+      {
+        "query": "chocolate cake",
+        "total_matches": 0
+      },
+      {
+        "query": "bicycle repair",
+        "total_matches": 0
+      }
+    ],
+    "negative_queries_with_no_matches": 3,
+    "median_search_ms": 3.245,
+    "queries": [
+      {
+        "query": "American Sign Language",
+        "category": "exact",
+        "relevant": [
+          [
+            "travis-asl-alphabet",
+            1
+          ],
+          [
+            "travis-asl-alphabet",
+            6
+          ]
+        ],
+        "top3": [
+          [
+            "travis-asl-alphabet",
+            1
+          ],
+          [
+            "travis-asl-alphabet",
+            6
+          ],
+          [
+            "travis-asl-alphabet",
+            2
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "cell phone",
+        "category": "exact",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            5
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            5
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "spell the alphabet",
+        "category": "exact",
+        "relevant": [
+          [
+            "travis-asl-alphabet",
+            3
+          ]
+        ],
+        "top3": [
+          [
+            "travis-asl-alphabet",
+            3
+          ],
+          [
+            "travis-asl-alphabet",
+            6
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "roof house",
+        "category": "token",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            2
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            2
+          ],
+          [
+            "nws-lightning-safety",
+            1
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "Deaf visual",
+        "category": "token",
+        "relevant": [
+          [
+            "travis-asl-alphabet",
+            2
+          ]
+        ],
+        "top3": [
+          [
+            "travis-asl-alphabet",
+            2
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "window driving",
+        "category": "token",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            3
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            3
+          ],
+          [
+            "nws-lightning-safety",
+            4
+          ],
+          [
+            "nws-lightning-safety",
+            5
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "cloud",
+        "category": "stem",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            0
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            0
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "drive",
+        "category": "stem",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            3
+          ],
+          [
+            "nws-lightning-safety",
+            4
+          ],
+          [
+            "nws-lightning-safety",
+            5
+          ],
+          [
+            "nws-lightning-safety",
+            6
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            3
+          ],
+          [
+            "nws-lightning-safety",
+            4
+          ],
+          [
+            "nws-lightning-safety",
+            5
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 0.75
+      },
+      {
+        "query": "spelling",
+        "category": "stem",
+        "relevant": [
+          [
+            "travis-asl-alphabet",
+            3
+          ]
+        ],
+        "top3": [
+          [
+            "travis-asl-alphabet",
+            3
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "vehicle",
+        "category": "synonym",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            1
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            1
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "thunderstorm",
+        "category": "synonym",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            0
+          ],
+          [
+            "nws-lightning-safety",
+            7
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            0
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 0.5
+      },
+      {
+        "query": "fingerspelling",
+        "category": "synonym",
+        "relevant": [
+          [
+            "travis-asl-alphabet",
+            3
+          ],
+          [
+            "travis-asl-alphabet",
+            4
+          ],
+          [
+            "travis-asl-alphabet",
+            5
+          ],
+          [
+            "travis-asl-alphabet",
+            6
+          ]
+        ],
+        "top3": [
+          [
+            "travis-asl-alphabet",
+            3
+          ],
+          [
+            "travis-asl-alphabet",
+            6
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 0.5
+      },
+      {
+        "query": "earthquke",
+        "category": "fuzzy",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            1
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            1
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "computr",
+        "category": "fuzzy",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            6
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            6
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      },
+      {
+        "query": "lightnin",
+        "category": "fuzzy",
+        "relevant": [
+          [
+            "nws-lightning-safety",
+            0
+          ]
+        ],
+        "top3": [
+          [
+            "nws-lightning-safety",
+            0
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
+      }
+    ]
+  },
+  "angle3_live_iris5": {
+    "jobs": [
+      {
+        "job_id": "slrtx_c12d9c42909c4d9aa626dd495e52ae1c",
+        "video_id": "nws-lightning-safety",
+        "model": "iris.5.gaze",
+        "role": "whole_video_indexing",
+        "status": "completed",
+        "input_seconds": 75.642,
+        "latency_sec": 53.289,
+        "cost_usd": 0.37821,
+        "has_transcript": true,
+        "confidence": 0.7306704461410629
+      },
+      {
+        "job_id": "slrtx_8c4afa57d70a415a8cfc779c82b4817c",
+        "video_id": "fcc-dtv-captioning",
+        "model": "iris.5.gaze",
+        "role": "whole_video_indexing",
+        "status": "completed",
+        "input_seconds": 69.4,
+        "latency_sec": 26.495,
+        "cost_usd": 0.347,
+        "has_transcript": false,
+        "confidence": null
+      },
+      {
+        "job_id": "slrtx_59c4baeae23f40418cfb49c7020d981f",
+        "video_id": "fcc-dtv-captioning",
+        "model": "iris.5.gaze",
+        "role": "redundant_segment_fallback",
+        "status": "completed",
+        "input_seconds": 6.6,
+        "latency_sec": 16.258,
+        "cost_usd": 0.033,
+        "has_transcript": false,
+        "confidence": null
+      },
+      {
+        "job_id": "slrtx_a6fe00634e1843a8a6ff316b1713e798",
+        "video_id": "fcc-dtv-captioning",
+        "model": "iris.5.gaze",
+        "role": "redundant_segment_fallback",
+        "status": "completed",
+        "input_seconds": 6.8,
+        "latency_sec": 15.072,
+        "cost_usd": 0.034,
+        "has_transcript": false,
+        "confidence": null
+      },
+      {
+        "job_id": "slrtx_21fac71fe5ab4dad94fd4bf48283109d",
+        "video_id": "fcc-dtv-captioning",
+        "model": "iris.5.gaze",
+        "role": "redundant_segment_fallback",
+        "status": "completed",
+        "input_seconds": 13.0,
+        "latency_sec": null,
+        "cost_usd": 0.065,
+        "has_transcript": false,
+        "confidence": null
+      },
+      {
+        "job_id": "slrtx_8c66aa76ab1e47c79a9f2ba53a7ac6ad",
+        "video_id": "travis-asl-alphabet",
+        "model": "iris.5.gaze",
+        "role": "whole_video_indexing",
+        "status": "completed",
+        "input_seconds": 45.145,
+        "latency_sec": 39.132,
+        "cost_usd": 0.225725,
+        "has_transcript": true,
+        "confidence": 0.9456982382709396
+      },
+      {
+        "job_id": "slrtx_a1ef782e84894c49b6d1bec30226b17d",
+        "video_id": null,
+        "model": "iris.5.glance",
+        "role": "signed_search",
+        "status": "completed",
+        "input_seconds": 10.01,
+        "latency_sec": 24.891,
+        "cost_usd": 0.020854,
+        "has_transcript": true,
+        "confidence": 0.934519152307022
+      }
+    ],
+    "whole_video_jobs": 3,
+    "whole_video_input_seconds": 190.187,
+    "whole_video_total_latency_sec": 118.916,
+    "whole_video_mean_latency_sec": 39.639,
+    "whole_video_latency_per_input_second": 0.625,
+    "cost_usd_by_role": {
+      "whole_video_indexing": 0.950935,
+      "redundant_segment_fallback": 0.132,
+      "signed_search": 0.020854
+    },
+    "total_calculated_cost_usd": 1.103789,
+    "reported_credits": 4.415,
+    "reported_cost_usd": 1.10375,
+    "reported_input_seconds": 226.597,
+    "coverage": [
+      {
+        "video_id": "nws-lightning-safety",
+        "segments": 10,
+        "nonempty_segments": 10,
+        "live_segments": 10,
+        "duration_sec": 75.642,
+        "transcribed_span_sec": 48.581,
+        "transcribed_span_pct": 64.2
+      },
+      {
+        "video_id": "fcc-dtv-captioning",
+        "segments": 1,
+        "nonempty_segments": 0,
+        "live_segments": 1,
+        "duration_sec": 69.4,
+        "transcribed_span_sec": 0,
+        "transcribed_span_pct": 0.0
+      },
+      {
+        "video_id": "travis-asl-alphabet",
+        "segments": 7,
+        "nonempty_segments": 7,
+        "live_segments": 7,
+        "duration_sec": 45.145,
+        "transcribed_span_sec": 35.303,
+        "transcribed_span_pct": 78.2
+      }
+    ],
+    "signed_search": {
+      "status_code": 200,
+      "mode": "iris5_live",
+      "model": "iris.5.glance",
+      "recognized_text": "Can it be raining? Can it be lightning?",
+      "latency_sec": 24.891,
+      "total_matches": 1,
+      "top_match": {
+        "video_id": "nws-lightning-safety",
+        "segment_index": 0,
+        "start_sec": 1.268,
+        "transcript": "Clouds, rain, thunder, lightning — a storm is coming."
+      }
+    }
+  }
+}

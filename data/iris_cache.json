@@ -250,5 +250,587 @@
     "usage": {
       "input_seconds": 10.01
     }
+  },
+  "b716d786ddfd73a1195d58e3ec3714932cb282e539377f30345a904ca02b3e8a": {
+    "caption_file": null,
+    "completed_at": 1798375492,
+    "confidence": 0.6989720908283144,
+    "created_at": 1798375440,
+    "error": null,
+    "id": "slrtx_77d11c23116748078d253fbba8a5cc17",
+    "language": "en",
+    "metadata": {
+      "mode": "whole",
+      "video_id": "nws-lightning-safety"
+    },
+    "model": "iris.5.gaze",
+    "object": "sign.translation",
+    "segments": [
+      {
+        "end": 3.637,
+        "id": "seg_350e70c4161d49889ff364b414045809",
+        "start": 1.535,
+        "text": "The clouds are dark and heavy."
+      },
+      {
+        "end": 11.278,
+        "id": "seg_0989ab92fa9348908e83d521c5fa02b1",
+        "start": 5.038,
+        "text": "There won't be any rain, but there can be lightning."
+      },
+      {
+        "end": 17.417,
+        "id": "seg_3c33547f026c4b3abf70fdd4cc9ba8bd",
+        "start": 11.445,
+        "text": "You can see lightning from 10 miles away."
+      },
+      {
+        "end": 20.187,
+        "id": "seg_89e5a2a4fc494e4585eb2c54394c7c73",
+        "start": 18.619,
+        "text": "Do you have a feeling?"
+      },
+      {
+        "end": 23.323,
+        "id": "seg_eaa2dedc671d4b86bb4798febbc57d41",
+        "start": 22.155,
+        "text": "This is a house."
+      },
+      {
+        "end": 24.925,
+        "id": "seg_051e3ea5a9354bccaa6b1a6b6bf19fa6",
+        "start": 23.49,
+        "text": "This is a box."
+      },
+      {
+        "end": 26.126,
+        "id": "seg_0e9db89fcf6648449efae50002f862ce",
+        "start": 25.359,
+        "text": "And this is a car."
+      },
+      {
+        "end": 34.301,
+        "id": "seg_3840a25c32e84ac4851ad6df2a6b3064",
+        "start": 28.729,
+        "text": "Don't build your house on top of a hill."
+      },
+      {
+        "end": 43.277,
+        "id": "seg_bf71bc4dfdac41d78eb4256cdcb7559e",
+        "start": 39.973,
+        "text": "Don't leave the window open."
+      },
+      {
+        "end": 48.448,
+        "id": "seg_f5cee1daa594471c84ec2e35c01c38e6",
+        "start": 45.546,
+        "text": "Keep at least 6 feet away from others."
+      },
+      {
+        "end": 51.785,
+        "id": "seg_22f51c86e486455ea1368ea646980e80",
+        "start": 48.615,
+        "text": "Wash your hands often."
+      },
+      {
+        "end": 54.855,
+        "id": "seg_8ad2aa7f59fe4cc8b990f96c4c0c1952",
+        "start": 51.952,
+        "text": "Do not use the TV remote."
+      },
+      {
+        "end": 55.656,
+        "id": "seg_7184f2536a1c471a82c957a5756a11d1",
+        "start": 55.022,
+        "text": "Do not use the computer."
+      },
+      {
+        "end": 61.228,
+        "id": "seg_e7e6cf1bf8e549b1955b4d63a5d9385e",
+        "start": 58.592,
+        "text": "The cat jumped out of the window."
+      },
+      {
+        "end": 69.436,
+        "id": "seg_b2fa008e0b7c45cf8f619ab3ab141f2c",
+        "start": 62.262,
+        "text": "Wait, let's go!"
+      }
+    ],
+    "sign_language": "ase",
+    "started_at": 1798375440,
+    "status": "completed",
+    "text": "The clouds are dark and heavy. There won't be any rain, but there can be lightning. You can see lightning from 10 miles away. Do you have a feeling? This is a house. This is a box. And this is a car. Don't build your house on top of a hill. Don't leave the window open. Keep at least 6 feet away from others. Wash your hands often. Do not use the TV remote. Do not use the computer. The cat jumped out of the window. Wait, let's go!",
+    "usage": {
+      "input_seconds": 75.642
+    }
+  },
+  "92f659eb2c23fbeb84dbfc13be4ef2ed5213e9e143f3ff1e99cbcda58dfada25": {
+    "caption_file": null,
+    "completed_at": 1798375540,
+    "confidence": 0.806584121189495,
+    "created_at": 1798375499,
+    "error": null,
+    "id": "slrtx_b75dc958567345afbea251989cfb76fa",
+    "language": "en",
+    "metadata": {
+      "mode": "whole",
+      "video_id": "deaf-community"
+    },
+    "model": "iris.5.gaze",
+    "object": "sign.translation",
+    "segments": [
+      {
+        "end": 3.203,
+        "id": "seg_b6da406e09d3490ab66fa48a9508f1c3",
+        "start": 0.434,
+        "text": "The Deaf community can be accepting of people."
+      },
+      {
+        "end": 9.877,
+        "id": "seg_ec24e84b046d454194c2de1e3d68fce2",
+        "start": 4.037,
+        "text": "There is a woman named Anna Mindess who is a teacher."
+      },
+      {
+        "end": 13.447,
+        "id": "seg_43dd147a7f314e18aeed0a38f6567973",
+        "start": 10.944,
+        "text": "It's not related to Deaf culture."
+      },
+      {
+        "end": 21.321,
+        "id": "seg_f2d723da32174d8fa49cae8795debdb0",
+        "start": 16.416,
+        "text": "It's more about how we identify with and feel connected to the Deaf community."
+      },
+      {
+        "end": 28.462,
+        "id": "seg_c4fed6bf5bbf4e97b221ecc3b3237167",
+        "start": 23.824,
+        "text": "Also, hearing people can connect with Deaf people and understand them."
+      },
+      {
+        "end": 40.741,
+        "id": "seg_77a8523458564e0fa6b2fda8ff470078",
+        "start": 32.9,
+        "text": "Deaf culture is recognized by the United Nations Convention on the Rights of Persons with Disabilities."
+      },
+      {
+        "end": 47.147,
+        "id": "seg_5d666aab57a54d509eefd45ee1b35080",
+        "start": 40.908,
+        "text": "Article 30, paragraph 4, recognizes Deaf cultural identity, including sign language."
+      }
+    ],
+    "sign_language": "ase",
+    "started_at": 1798375499,
+    "status": "completed",
+    "text": "The Deaf community can be accepting of people. There is a woman named Anna Mindess who is a teacher. It's not related to Deaf culture. It's more about how we identify with and feel connected to the Deaf community. Also, hearing people can connect with Deaf people and understand them. Deaf culture is recognized by the United Nations Convention on the Rights of Persons with Disabilities. Article 30, paragraph 4, recognizes Deaf cultural identity, including sign language.",
+    "usage": {
+      "input_seconds": 47.881
+    }
+  },
+  "6d47bc589370560d21bc8acfdacef1d025443f83325f9524ed65a28e1967e127": {
+    "caption_file": null,
+    "completed_at": 1798375588,
+    "confidence": 0.6928325688856757,
+    "created_at": 1798375545,
+    "error": null,
+    "id": "slrtx_468ee42505ae484d8766bac6a991fd3a",
+    "language": "en",
+    "metadata": {
+      "mode": "whole",
+      "video_id": "deaf-culture-intro"
+    },
+    "model": "iris.5.gaze",
+    "object": "sign.translation",
+    "segments": [
+      {
+        "end": 16.55,
+        "id": "seg_77112039b2244f8ca4fba550355808e5",
+        "start": 0.701,
+        "text": "Deaf culture is made up of beliefs, behaviors, arts, literature, traditions, values, and shared experiences."
+      },
+      {
+        "end": 25.092,
+        "id": "seg_47fec8c784804f998215eb69b6b8a585",
+        "start": 19.253,
+        "text": "Deaf people who are part of the Deaf community do not see themselves as disabled or ill."
+      },
+      {
+        "end": 35.235,
+        "id": "seg_5545d5cb8ecf4aaa8ca426436659e619",
+        "start": 28.729,
+        "text": "Instead, they see themselves as a cultural and linguistic minority group."
+      },
+      {
+        "end": 42.042,
+        "id": "seg_9587384e127a4ccf936d2909621edd7a",
+        "start": 36.603,
+        "text": "Another problem is that education is run by hearing people who do not understand Deaf people."
+      },
+      {
+        "end": 53.854,
+        "id": "seg_5d5be22c0a34413e849c35d76592c79a",
+        "start": 43.744,
+        "text": "Family members often need to practice and learn sign language, but some struggle to understand each other because of cultural differences."
+      },
+      {
+        "end": 69.102,
+        "id": "seg_8d009e45ea61497ab863689f33143c56",
+        "start": 58.325,
+        "text": "When a Deaf child is born into a hearing family, they often have to find their own way to connect with the Deaf community."
+      }
+    ],
+    "sign_language": "ase",
+    "started_at": 1798375545,
+    "status": "completed",
+    "text": "Deaf culture is made up of beliefs, behaviors, arts, literature, traditions, values, and shared experiences. Deaf people who are part of the Deaf community do not see themselves as disabled or ill. Instead, they see themselves as a cultural and linguistic minority group. Another problem is that education is run by hearing people who do not understand Deaf people. Family members often need to practice and learn sign language, but some struggle to understand each other because of cultural differences. When a Deaf child is born into a hearing family, they often have to find their own way to connect with the Deaf community.",
+    "usage": {
+      "input_seconds": 69.536
+    }
+  },
+  "470527d093d9eea5ae9ecff03440387bd6b609b342f5b25f73a895741a53c02d": {
+    "caption_file": null,
+    "completed_at": 1798375667,
+    "confidence": 0.5598116740694465,
+    "created_at": 1798375596,
+    "error": null,
+    "id": "slrtx_e7b66f4e090e485da84ac2a9519895a0",
+    "language": "en",
+    "metadata": {
+      "mode": "whole",
+      "video_id": "asl-tortoise-hare"
+    },
+    "model": "iris.5.gaze",
+    "object": "sign.translation",
+    "segments": [
+      {
+        "end": 16.383,
+        "id": "seg_eb5fc395d21442e0adf6bd18f06d16e2",
+        "start": 2.002,
+        "text": "A race is about to begin: the rabbit and the turtle line up at the starting line while the other animals gather around, ready for the race to start."
+      },
+      {
+        "end": 36.136,
+        "id": "seg_7661d2e1afef4378b9415e40e7a72bdd",
+        "start": 16.55,
+        "text": "The squirrel sat on top of the flag. \"I'm going to go as fast as I can,\" he said. \"I'm going to win the race!\""
+      },
+      {
+        "end": 42.876,
+        "id": "seg_18d0fcfdd398451ab3af106a317baff9",
+        "start": 40.107,
+        "text": "I put my hat on my head."
+      },
+      {
+        "end": 61.361,
+        "id": "seg_20ae7c47afc14e29ba27cfd157604ffc",
+        "start": 44.444,
+        "text": "The squirrel flew up into the air, leaping, and swooped down to the starting line."
+      },
+      {
+        "end": 70.237,
+        "id": "seg_c85f589793c547ffb0d5fd46621df30a",
+        "start": 65.065,
+        "text": "He steered and steered, steered, steered,"
+      },
+      {
+        "end": 80.38,
+        "id": "seg_dc12029cb0a14be893c8e7c6d557312a",
+        "start": 71.338,
+        "text": "The boy hops and hops on the ground, hopping back and forth."
+      },
+      {
+        "end": 83.25,
+        "id": "seg_b5ef8f444be84de8b12230b318090cd1",
+        "start": 81.815,
+        "text": "\"Oh, yes,\" said Mr."
+      },
+      {
+        "end": 83.784,
+        "id": "seg_c84e082609434f13b521407f3a40fbe5",
+        "start": 83.417,
+        "text": "Wonka."
+      },
+      {
+        "end": 96.53,
+        "id": "seg_2e7b61bfc02045478a624cade3d95770",
+        "start": 87.754,
+        "text": "He took a deep breath, straightened his shoulders, and took a deep breath again."
+      },
+      {
+        "end": 111.011,
+        "id": "seg_95f161a3851c42e6a7cb0069afb663a2",
+        "start": 97.431,
+        "text": "He took a deep breath, clenched his fists, and charged toward the finish line."
+      },
+      {
+        "end": 114.881,
+        "id": "seg_59020e4a0aa94919b0722de0a0400217",
+        "start": 112.779,
+        "text": "Finally, he crossed the finish line."
+      },
+      {
+        "end": 115.148,
+        "id": "seg_38ddb9abde654a4e8fcc431b2dc828f8",
+        "start": 115.048,
+        "text": "The racers cheered for him."
+      },
+      {
+        "end": 126.36,
+        "id": "seg_02ae1ee05e714bc4885b40311569ae12",
+        "start": 116.116,
+        "text": "The little monkey hopped and hopped along the ground, hopping back and forth."
+      },
+      {
+        "end": 133.867,
+        "id": "seg_80b6095ba802431abfe924e1508e2e6a",
+        "start": 127.094,
+        "text": "\"It's important to be patient,\" said the squirrel."
+      }
+    ],
+    "sign_language": "ase",
+    "started_at": 1798375596,
+    "status": "completed",
+    "text": "A race is about to begin: the rabbit and the turtle line up at the starting line while the other animals gather around, ready for the race to start. The squirrel sat on top of the flag. \"I'm going to go as fast as I can,\" he said. \"I'm going to win the race!\" I put my hat on my head. The squirrel flew up into the air, leaping, and swooped down to the starting line. He steered and steered, steered, steered, The boy hops and hops on the ground, hopping back and forth. \"Oh, yes,\" said Mr. Wonka. He took a deep breath, straightened his shoulders, and took a deep breath again. He took a deep breath, clenched his fists, and charged toward the finish line. Finally, he crossed the finish line. The racers cheered for him. The little monkey hopped and hopped along the ground, hopping back and forth. \"It's important to be patient,\" said the squirrel.",
+    "usage": {
+      "input_seconds": 143.443
+    }
+  },
+  "f8c02a282e92513232c88650e47ce39a209813230363e0d5910254802647a879": {
+    "caption_file": null,
+    "completed_at": 1798375926,
+    "confidence": 0.7619093835164475,
+    "created_at": 1798375850,
+    "error": null,
+    "id": "slrtx_448e5deadf374deab24201462530abc5",
+    "language": "en",
+    "metadata": {
+      "mode": "whole",
+      "video_id": "cdc-parents-supporting-children"
+    },
+    "model": "iris.5.gaze",
+    "object": "sign.translation",
+    "segments": [
+      {
+        "end": 2.135,
+        "id": "seg_ad77590b86e949148805ebdc942829bb",
+        "start": 0.3,
+        "text": "Children's Parent Support"
+      },
+      {
+        "end": 17.351,
+        "id": "seg_7ecb747aa85a44599c99dfc0a59b3f52",
+        "start": 10.711,
+        "text": "COVID-19 is affecting children and youth in many different ways."
+      },
+      {
+        "end": 23.657,
+        "id": "seg_58d3cb181f3b4638bfa6d16942cebfeb",
+        "start": 18.352,
+        "text": "Children look to adults to see how to respond."
+      },
+      {
+        "end": 34.201,
+        "id": "seg_f39a3f508244431382c157df41ff6ff5",
+        "start": 26.627,
+        "text": "When parents and caregivers are able to stay calm and confident, they can better support their children."
+      },
+      {
+        "end": 39.006,
+        "id": "seg_042a941c01514f9796cb5eb4768286d4",
+        "start": 35.969,
+        "text": "It can be very positive for them."
+      },
+      {
+        "end": 41.275,
+        "id": "seg_afb15274794043ab8f337aa795eda321",
+        "start": 39.706,
+        "text": "Children are very sensitive."
+      },
+      {
+        "end": 47.848,
+        "id": "seg_5920db9fb89149a2ae1bd1acf779bb75",
+        "start": 43.343,
+        "text": "If a child is familiar with the situation, they may be able to handle the news better than a child who is not."
+      },
+      {
+        "end": 63.463,
+        "id": "seg_96312214309c48e68f4fd612d7c4f114",
+        "start": 48.015,
+        "text": "Children may also feel upset or worried, especially if they are sick or have been separated from their parents for a long time."
+      },
+      {
+        "end": 69.136,
+        "id": "seg_28f8e19635404194bc7049fc73e4af60",
+        "start": 63.964,
+        "text": "Children and youth do not respond to stress in the same way."
+      },
+      {
+        "end": 77.477,
+        "id": "seg_fc77295d73ba4f808ac6b78d05cbeb3d",
+        "start": 72.973,
+        "text": "For example, a child who is overwhelmed may cry too much and tend to scream and yell."
+      },
+      {
+        "end": 96.964,
+        "id": "seg_14674d60a684415689488f72cd4434bc",
+        "start": 80.581,
+        "text": "They may have a hard time going to the bathroom, or have accidents, wet the bed, or have trouble focusing."
+      },
+      {
+        "end": 106.106,
+        "id": "seg_fe1962f598c14d1c8a2d5ce84087adc8",
+        "start": 97.598,
+        "text": "Or not eating regular, healthy foods, not getting enough sleep, or not getting enough naps."
+      },
+      {
+        "end": 110.51,
+        "id": "seg_d668fcdef4d1425780b8637b797e3c97",
+        "start": 106.94,
+        "text": "Some people act out impulsively."
+      },
+      {
+        "end": 124.191,
+        "id": "seg_0b616a6759a442b2bc402117c4501b7c",
+        "start": 114.615,
+        "text": "Do not encourage a child to do activities they don't want to do, and don't force them if they are afraid."
+      },
+      {
+        "end": 127.094,
+        "id": "seg_8162ec209efc48359947b38cfb54b174",
+        "start": 125.926,
+        "text": "How can you support them?"
+      },
+      {
+        "end": 140.007,
+        "id": "seg_7344b5993ea24c2c9181e32214dbbda1",
+        "start": 131.498,
+        "text": "It is important that you can discuss questions or concerns about COVID-19 and explain the facts about it."
+      },
+      {
+        "end": 144.578,
+        "id": "seg_d0c49fa145504c98a418e5e942bf4ef2",
+        "start": 143.41,
+        "text": "Here's an example."
+      },
+      {
+        "end": 149.75,
+        "id": "seg_8a527827110e4df0b596145f2eaf1ef9",
+        "start": 147.381,
+        "text": "Also, remind them that they are safe."
+      },
+      {
+        "end": 155.088,
+        "id": "seg_727d93a213a241449a8773865419c74c",
+        "start": 150.183,
+        "text": "It's okay to feel upset."
+      },
+      {
+        "end": 160.16,
+        "id": "seg_7e8328a8010044c99257a31b849c8533",
+        "start": 155.255,
+        "text": "Encourage them to share how they feel with you, and show them different things they can do, things they can learn from their parents."
+      },
+      {
+        "end": 191.892,
+        "id": "seg_61e4bbe8775d4b3db8466b02193e7811",
+        "start": 169.903,
+        "text": "It may help to limit how much news children watch on TV and how much time they spend on social media, since what they hear can add to their worries and leave them feeling overwhelmed."
+      },
+      {
+        "end": 204.838,
+        "id": "seg_059d26cc8f6d4924b4d01e0b4dbe4fe2",
+        "start": 194.861,
+        "text": "Keeping a regular routine at home is also helpful, because a consistent schedule gives children a sense of stability."
+      },
+      {
+        "end": 217.584,
+        "id": "seg_bb56901671bd4f16a52b67be6d941e16",
+        "start": 207.074,
+        "text": "Make a schedule that includes time for learning, writing, and fun activities, and encourage your family to discuss what to do together."
+      },
+      {
+        "end": 231.665,
+        "id": "seg_3646eda0dd7e422c8e1323dc7ee24b2f",
+        "start": 222.089,
+        "text": "As a role model, you need to show that you are getting enough sleep, exercising regularly, and eating healthfully."
+      },
+      {
+        "end": 244.845,
+        "id": "seg_bad87effc3ca4808a3d27b218b14a022",
+        "start": 234.468,
+        "text": "Family members can encourage contact with grandparents, relatives, and friends through video calls, emails, phone calls, or text messages."
+      },
+      {
+        "end": 257.557,
+        "id": "seg_5a6f5a4f04d54a7cb2ffb30b883c9d64",
+        "start": 246.313,
+        "text": "To learn more about how to interact with your children, visit cdc.gov/covid19."
+      }
+    ],
+    "sign_language": "ase",
+    "started_at": 1798375850,
+    "status": "completed",
+    "text": "Children's Parent Support COVID-19 is affecting children and youth in many different ways. Children look to adults to see how to respond. When parents and caregivers are able to stay calm and confident, they can better support their children. It can be very positive for them. Children are very sensitive. If a child is familiar with the situation, they may be able to handle the news better than a child who is not. Children may also feel upset or worried, especially if they are sick or have been separated from their parents for a long time. Children and youth do not respond to stress in the same way. For example, a child who is overwhelmed may cry too much and tend to scream and yell. They may have a hard time going to the bathroom, or have accidents, wet the bed, or have trouble focusing. Or not eating regular, healthy foods, not getting enough sleep, or not getting enough naps. Some people act out impulsively. Do not encourage a child to do activities they don't want to do, and don't force them if they are afraid. How can you support them? It is important that you can discuss questions or concerns about COVID-19 and explain the facts about it. Here's an example. Also, remind them that they are safe. It's okay to feel upset. Encourage them to share how they feel with you, and show them different things they can do, things they can learn from their parents. It may help to limit how much news children watch on TV and how much time they spend on social media, since what they hear can add to their worries and leave them feeling overwhelmed. Keeping a regular routine at home is also helpful, because a consistent schedule gives children a sense of stability. Make a schedule that includes time for learning, writing, and fun activities, and encourage your family to discuss what to do together. As a role model, you need to show that you are getting enough sleep, exercising regularly, and eating healthfully. Family members can encourage contact with grandparents, relatives, and friends through video calls, emails, phone calls, or text messages. To learn more about how to interact with your children, visit cdc.gov/covid19.",
+    "usage": {
+      "input_seconds": 262.896
+    }
+  },
+  "4391c77402a891588cd87770346742a069db27324679deb07c28102851366087": {
+    "caption_file": null,
+    "completed_at": 1798375990,
+    "confidence": 0.9951049807512676,
+    "created_at": 1798375969,
+    "error": null,
+    "id": "slrtx_14182b451f0e462b8fefa86c9d24ec9e",
+    "language": "en",
+    "metadata": null,
+    "model": "iris.5.glance",
+    "object": "sign.translation",
+    "segments": [
+      {
+        "end": 7.207,
+        "id": "seg_1f64d544774d4ff881b8a5882ef5c576",
+        "start": 0.3,
+        "text": "In 1972, a man from Hong Kong named James Wood explained the terminology about Deaf people."
+      }
+    ],
+    "sign_language": "ase",
+    "started_at": 1798375969,
+    "status": "completed",
+    "text": "In 1972, a man from Hong Kong named James Wood explained the terminology about Deaf people.",
+    "usage": {
+      "input_seconds": 8.008
+    }
+  },
+  "29ea4130f3b47521e3dd5f47ba7c2291a849419a037b251c656a676866086bce": {
+    "caption_file": null,
+    "completed_at": 1798376024,
+    "confidence": 0.9447547018763208,
+    "created_at": 1798376002,
+    "error": null,
+    "id": "slrtx_48ac3cecee344071a28f93f3dd42a590",
+    "language": "en",
+    "metadata": null,
+    "model": "iris.5.glance",
+    "object": "sign.translation",
+    "segments": [
+      {
+        "end": 9.176,
+        "id": "seg_7821f894968d41ebb8b282dd3337c940",
+        "start": 0.534,
+        "text": "Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture."
+      }
+    ],
+    "sign_language": "ase",
+    "started_at": 1798376002,
+    "status": "completed",
+    "text": "Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture.",
+    "usage": {
+      "input_seconds": 10.01
+    }
   }
 }

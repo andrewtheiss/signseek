@@ -1,9 +1,10 @@
-"""Reproducible 3-Angle Quantitative Evaluation for SignSeek.
+"""Reproducible 4-Angle Quantitative Evaluation for SignSeek.
 
 Computes:
 - Angle 1: Real natural-pause segmentation vs. naive fixed-window (10s) chunking on the 3 open-licensed ASL videos.
 - Angle 2: Search retrieval Precision@1, MRR, and exact timestamp hit rate across typed queries.
 - Angle 3: Live IRIS 5 latency, cost, and transcript coverage from the bundled evidence snapshot.
+- Angle 4: Transcript fidelity against reference captions or official transcripts.
 """
 from __future__ import annotations
 
@@ -46,13 +47,11 @@ LEGACY_DEMO_QUERIES = [
 ]
 
 
-def eval_angle1(cfg_seg: SegmentationConfig) -> dict:
-    sample_dir = ROOT / "sample_media"
-    files = [
-        ("nws-lightning-safety", sample_dir / "nws_lightning_safety.mp4"),
-        ("fcc-dtv-captioning", sample_dir / "fcc_dtv_captioning.mp4"),
-        ("travis-asl-alphabet", sample_dir / "travis_asl_demo.mp4"),
-    ]
+def eval_angle1(cfg_seg: SegmentationConfig, videos=None) -> dict:
+    if videos is None:
+        cfg = load_settings(ROOT)
+        videos = LibraryStore(cfg.library_path, base_dir=cfg.base_dir).load_all()
+    files = [(v.video_id, Path(v.video_path)) for v in videos]
     rows = []
     all_pause_e = []
     all_fixed_e = []
@@ -147,6 +146,16 @@ def eval_angle2(videos) -> dict:
         ][:10]
         baseline_rows.append(_row(q, item["category"], relevant, baseline))
 
+    previous_path = ROOT / "data" / "history" / "search_benchmark_previous.json"
+    previous_rows = []
+    if previous_path.exists():
+        previous = json.loads(previous_path.read_text(encoding="utf-8"))
+        for item in previous["queries"]:
+            relevant = {(r["video_id"], r["segment_index"]) for r in item["relevant"]}
+            res = search_library(videos, item["query"], limit=10)
+            previous_rows.append(_row(item["query"], item["category"], relevant,
+                                      [(m.video_id, m.segment_index) for m in res.matches]))
+
     legacy_rows = []
     for q, vid, idx, cat in LEGACY_DEMO_QUERIES:
         res = search_library(videos, q, limit=10)
@@ -164,6 +173,7 @@ def eval_angle2(videos) -> dict:
         "by_category": {c: _metrics([r for r in rows if r["category"] == c]) for c in categories},
         "literal_substring_baseline": _metrics(baseline_rows),
         "legacy_demo_benchmark_on_current_library": _metrics(legacy_rows),
+        "previous_live_benchmark_on_current_library": _metrics(previous_rows),
         "negative_queries": negatives,
         "negative_queries_with_no_matches": sum(n["total_matches"] == 0 for n in negatives),
         "median_search_ms": round(statistics.median(latencies), 3) if latencies else None,
@@ -178,11 +188,15 @@ def eval_angle3(videos, evidence_path: Path | None = None) -> dict:
     ev = json.loads(path.read_text(encoding="utf-8"))
     rates = ev["rates_usd_per_minute"]
     latency = {t["job_id"]: t["latency_ms"] / 1000.0 for t in ev["telemetry"] if t.get("job_id")}
+    trials = {t["job_id"]: t for t in ev.get("trials", [])}
+    current_jobs = {s.iris_job_id for v in videos for s in v.segments if s.iris_job_id}
     jobs = []
     for j in ev["jobs"]:
         meta = j.get("metadata") or {}
         if j["model"] == "iris.5.glance":
             role = "signed_search"
+        elif j["id"] in trials and trials[j["id"]].get("crop"):
+            role = "cropped_video_experiment"
         elif meta.get("mode") == "whole":
             role = "whole_video_indexing"
         else:
@@ -201,6 +215,8 @@ def eval_angle3(videos, evidence_path: Path | None = None) -> dict:
             "confidence": j.get("confidence"),
         })
 
+    current = [j for j in jobs if j["job_id"] in current_jobs]
+    current_lat = [j["latency_sec"] for j in current if j["latency_sec"] is not None]
     whole = [j for j in jobs if j["role"] == "whole_video_indexing"]
     whole_lat = [j["latency_sec"] for j in whole if j["latency_sec"] is not None]
     whole_sec = sum(j["input_seconds"] for j in whole)
@@ -236,6 +252,15 @@ def eval_angle3(videos, evidence_path: Path | None = None) -> dict:
         "reported_credits": round(credits, 3),
         "reported_cost_usd": round(credits * ev["usd_per_credit"], 6),
         "reported_input_seconds": ev["usage"]["quota"]["input_seconds"]["used_seconds"],
+        "current_library": {
+            "videos": len(current),
+            "input_seconds": round(sum(j["input_seconds"] for j in current), 3),
+            "total_latency_sec": round(sum(current_lat), 3),
+            "min_latency_sec": round(min(current_lat), 3) if current_lat else None,
+            "max_latency_sec": round(max(current_lat), 3) if current_lat else None,
+            "cost_usd": round(sum(j["cost_usd"] for j in current), 6),
+        },
+        "rebuild_usage": _rebuild_usage(ev),
         "coverage": coverage,
         "signed_search": {
             "status_code": signed["status_code"],
@@ -252,6 +277,48 @@ def eval_angle3(videos, evidence_path: Path | None = None) -> dict:
     }
 
 
+def _rebuild_usage(ev: dict) -> dict | None:
+    before, after = ev.get("rebuild_usage_before"), ev.get("rebuild_usage_after")
+    if not before or not after:
+        return None
+    def total(u, key):
+        return sum(float(r.get(key) or 0) for r in u["data"])
+    credits = total(after, "credits") - total(before, "credits")
+    return {
+        "requests": int(total(after, "requests") - total(before, "requests")),
+        "input_seconds": round(total(after, "input_seconds") - total(before, "input_seconds"), 3),
+        "credits": round(credits, 3),
+        "cost_usd": round(credits * ev["usd_per_credit"], 6),
+    }
+
+
+def eval_angle4(evidence_path: Path | None = None) -> dict:
+    from scripts.fidelity import compare, read_reference
+
+    path = evidence_path or ROOT / "data" / "live_iris5_evidence.json"
+    ev = json.loads(path.read_text(encoding="utf-8"))
+    jobs = {j["id"]: j for j in ev["jobs"]}
+    rows = []
+    for trial in ev.get("trials", []):
+        job = jobs[trial["job_id"]]
+        # Compare the same segment text that SignSeek stores and searches.
+        segments = job.get("segments") or []
+        hypothesis = " ".join((s.get("text") or "").strip() for s in segments).strip() if segments else (job.get("text") or "").strip()
+        row = {
+            "key": trial["key"],
+            "title": trial["title"],
+            "variant": trial["variant"],
+            "decision": trial["decision"],
+            "job_id": trial["job_id"],
+            "reference": trial.get("reference"),
+            "metrics": None,
+        }
+        if trial.get("reference"):
+            row["metrics"] = compare(read_reference(ROOT / trial["reference"]), hypothesis)
+        rows.append(row)
+    return {"trials": rows}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Also save the JSON report to this path.")
@@ -260,11 +327,12 @@ def main() -> None:
     store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
     videos = store.load_all()
 
-    a1 = eval_angle1(SegmentationConfig(min_segment_sec=5.0, max_segment_sec=16.0, export_clips=False))
+    a1 = eval_angle1(SegmentationConfig(min_segment_sec=5.0, max_segment_sec=16.0, export_clips=False), videos)
     a2 = eval_angle2(videos)
     a3 = eval_angle3(videos)
 
-    report = {"angle1_segmentation": a1, "angle2_retrieval": a2, "angle3_live_iris5": a3}
+    a4 = eval_angle4()
+    report = {"angle1_segmentation": a1, "angle2_retrieval": a2, "angle3_live_iris5": a3, "angle4_fidelity": a4}
     text = json.dumps(report, indent=2, ensure_ascii=False)
     if args.output:
         args.output.write_text(text + "\n", encoding="utf-8")

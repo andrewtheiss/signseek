@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
@@ -24,6 +25,7 @@ from .models import (
     SignQueryResponse,
     VideoRecord,
 )
+from .preprocess import crop_pixels, crop_video
 from .search_engine import search_library
 from .segmenter import SegmentationConfig, segment_asl_video
 from .store import LibraryStore, export_markdown_notes, export_srt, export_vtt
@@ -222,6 +224,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         model: str = Query(default=""),
         hint: str = Query(default=""),
         mode: Literal["auto", "whole", "segments"] = Query(default="auto"),
+        crop: str | None = Query(default=None, description="Normalized x,y,width,height of the signer region; 'none' clears a saved crop."),
     ) -> VideoRecord:
         video = store.get(video_id)
         if not video:
@@ -233,11 +236,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         chosen_model = model.strip() or cfg.default_model
         try:
-            updated = _index_video_live(video, iris, model=chosen_model, hint=hint.strip() or None, mode=mode)
+            updated = _index_video_live(video, iris, model=chosen_model, hint=hint.strip() or None, mode=mode, crop=crop)
         except SignSpeakError as exc:
             raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except CropError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         return store.upsert(updated)
 
     @app.patch("/api/videos/{video_id}/segments/{segment_id}", response_model=VideoRecord)
@@ -323,7 +328,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except SignSpeakError as exc:
                     raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
             else:
-                demo_text = fallback_query.strip() or "lightning shelter"
+                demo_text = fallback_query.strip() or "Deaf culture"
                 search_res = search_library(store.load_all(), demo_text, video_id=video_id)
                 elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
                 return SignQueryResponse(
@@ -386,7 +391,65 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
+class CropError(ValueError):
+    """Invalid crop region or failed crop preprocessing."""
+
+
+class _CroppedIris:
+    """Send cropped copies to IRIS 5 while retaining original playback media."""
+
+    def __init__(self, iris: SignSpeakIrisClient, crop: str, directory: Path):
+        self.iris = iris
+        self.crop = crop
+        self.directory = directory
+        self.count = 0
+
+    def translate_video_file(self, clip_path: Path, **kwargs):
+        self.count += 1
+        destination = self.directory / f"crop_{self.count:03d}.mp4"
+        try:
+            crop_video(clip_path, destination, self.crop)
+        except FileNotFoundError:
+            raise
+        except (ValueError, RuntimeError) as exc:
+            raise CropError(str(exc)) from exc
+        return self.iris.translate_video_file(destination, **kwargs)
+
+
 def _index_video_live(
+    video: VideoRecord,
+    iris: SignSpeakIrisClient,
+    *,
+    model: str,
+    hint: str | None = None,
+    mode: Literal["auto", "whole", "segments"] = "auto",
+    crop: str | None = None,
+) -> VideoRecord:
+    """Index a video, optionally cropping to a saved or newly supplied signer region."""
+    chosen = video.signer_crop if crop is None else crop.strip()
+    if chosen and chosen.lower() == "none":
+        chosen = None
+    if not chosen:
+        updated = _index_video_media(video, iris, model=model, hint=hint, mode=mode)
+        return updated.model_copy(update={"signer_crop": None})
+    try:
+        full_path = Path(video.video_path)
+        if not full_path.exists():
+            raise FileNotFoundError(f"Video file not found: {full_path}")
+        from .segmenter import probe_video
+        meta = probe_video(full_path)
+        crop_pixels(chosen, meta.width, meta.height)
+    except FileNotFoundError:
+        raise
+    except ValueError as exc:
+        raise CropError(str(exc)) from exc
+    with tempfile.TemporaryDirectory(prefix="signseek-crop-") as tmp:
+        cropped = _CroppedIris(iris, chosen, Path(tmp))
+        updated = _index_video_media(video, cropped, model=model, hint=hint, mode=mode)  # type: ignore[arg-type]
+    return updated.model_copy(update={"signer_crop": chosen})
+
+
+def _index_video_media(
     video: VideoRecord,
     iris: SignSpeakIrisClient,
     *,
@@ -395,7 +458,15 @@ def _index_video_live(
     mode: Literal["auto", "whole", "segments"] = "auto",
 ) -> VideoRecord:
     """Index video atomically via IRIS 5 (whole-video native timed segments for <=180s or per-segment)."""
-    use_whole = mode == "whole" or (mode == "auto" and video.duration_sec <= 180.0)
+    # Keep using whole-video indexing for a long video that was previously indexed whole,
+    # so reindexing reuses its cached result instead of submitting many new segments.
+    previously_whole = (
+        video.duration_sec > 180.0
+        and bool(video.segments)
+        and all(s.split_reason == "iris_native" for s in video.segments)
+        and len({s.iris_job_id for s in video.segments}) == 1
+    )
+    use_whole = mode == "whole" or (mode == "auto" and (video.duration_sec <= 180.0 or previously_whole))
     full_path = Path(video.video_path)
 
     if use_whole and full_path.exists():
