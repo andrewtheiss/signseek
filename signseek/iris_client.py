@@ -15,6 +15,7 @@ import hashlib
 import json
 import mimetypes
 import time
+import warnings
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,7 @@ from typing import Any
 import httpx
 
 from .models import TelemetryEntry
+from .store import atomic_write_text
 
 
 TERMINAL_JOB_STATUSES = {"completed", "failed", "canceled"}
@@ -113,9 +115,7 @@ class SignSpeakIrisClient:
         cache = self._load_cache()
         cache[key] = job
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.cache_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cache, indent=2), encoding="utf-8")
-        tmp.replace(self.cache_path)
+        atomic_write_text(self.cache_path, json.dumps(cache, indent=2))
 
     @staticmethod
     def _parse_error(resp: httpx.Response) -> tuple[str | None, str]:
@@ -147,6 +147,10 @@ class SignSpeakIrisClient:
         last_exc: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
+                if files:
+                    for _, part in files:
+                        if isinstance(part, tuple) and len(part) > 1 and hasattr(part[1], "seek"):
+                            part[1].seek(0)
                 resp = client.request(
                     method,
                     url,
@@ -215,30 +219,39 @@ class SignSpeakIrisClient:
             )
         file_obj = resp.json()
         file_id = file_obj["id"]
-        status = file_obj.get("status", "processing")
-        deadline = time.monotonic() + self.poll_timeout_sec
-        while status not in TERMINAL_FILE_STATUSES:
-            if time.monotonic() >= deadline:
-                raise SignSpeakError(f"Timed out waiting for uploaded file {file_id} to become ready.")
-            time.sleep(self.poll_interval_sec)
-            poll_resp = self._request_with_retry(
-                client,
-                "GET",
-                f"/files/{file_id}",
-                headers=self._headers(),
-            )
-            file_obj = poll_resp.json()
+        try:
             status = file_obj.get("status", "processing")
-        if status != "ready":
-            raise SignSpeakError(f"Uploaded file {file_id} rejected: {file_obj.get('error')}")
+            deadline = time.monotonic() + self.poll_timeout_sec
+            while status not in TERMINAL_FILE_STATUSES:
+                if time.monotonic() >= deadline:
+                    raise SignSpeakError(f"Timed out waiting for uploaded file {file_id} to become ready.")
+                time.sleep(self.poll_interval_sec)
+                poll_resp = self._request_with_retry(
+                    client,
+                    "GET",
+                    f"/files/{file_id}",
+                    headers=self._headers(),
+                )
+                file_obj = poll_resp.json()
+                status = file_obj.get("status", "processing")
+            if status != "ready":
+                raise SignSpeakError(f"Uploaded file {file_id} rejected: {file_obj.get('error')}")
+        except Exception:
+            self.delete_file(client, file_id)
+            raise
         return file_id
 
     def delete_file(self, client: httpx.Client, file_id: str) -> None:
         """Delete an uploaded remote file after translation so signer footage does not persist."""
         try:
             self._request_with_retry(client, "DELETE", f"/files/{file_id}", headers=self._headers())
-        except SignSpeakError:
-            pass
+        except SignSpeakError as exc:
+            if exc.status_code != 404:
+                warnings.warn(
+                    f"Could not delete remote Sign-Speak file {file_id}: {exc}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
 
     def translate_video_file(
         self,
@@ -300,6 +313,21 @@ class SignSpeakIrisClient:
                     if metadata:
                         payload["metadata"] = metadata
 
+                    # The API rejects reuse of an idempotency key with a different body.
+                    # Each new file upload has a new file_id; retries within this call
+                    # still reuse the same key.
+                    request_fingerprint = json.dumps(
+                        {
+                            "content": content_hash,
+                            "model": model,
+                            "hint": hint,
+                            "metadata": metadata,
+                            "response_format": response_format,
+                            "file_id": uploaded_file_id,
+                        },
+                        sort_keys=True,
+                    )
+                    idempotency_key = "signseek-" + hashlib.sha256(request_fingerprint.encode("utf-8")).hexdigest()[:32]
                     create_resp = self._request_with_retry(
                         client,
                         "POST",

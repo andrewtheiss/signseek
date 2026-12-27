@@ -41,9 +41,9 @@ def test_ui_status_search_edit_and_exports(monkeypatch) -> None:
     r_sign = client.post(
         "/api/search/sign",
         files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},
-        data={"fallback_query": "converter box"},
+        data={"fallback_query": "American Sign Language"},
     )
     assert r_sign.status_code == 200
     sign_data = r_sign.json()
-    assert sign_data["recognized_text"] == "converter box"
+    assert sign_data["recognized_text"] == "American Sign Language"
     assert sign_data["search"]["total_matches"] >= 1

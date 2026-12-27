@@ -38,14 +38,18 @@ def main() -> None:
     )
     print("[usage] pre-run:", iris.get_usage(lookback_days=7))
 
-    store = LibraryStore(cfg.library_path)
+    store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
     videos = store.load_all()
     for i, vid in enumerate(videos):
         print(f"\n=== Indexing {vid.video_id} ({vid.duration_sec:.1f}s) mode={args.mode} model={args.model} ===")
         updated = _index_video_live(vid, iris, model=args.model, mode=args.mode)
         videos[i] = updated
         store.save_all(videos)
-        print(f"  [ok] {updated.video_id}: {len(updated.segments)} live IRIS 5 segments saved.")
+        recognized = sum(1 for s in updated.segments if s.transcript.strip())
+        if recognized:
+            print(f"  [ok] {updated.video_id}: {recognized} live IRIS 5 transcript segments saved.")
+        else:
+            print(f"  [warning] {updated.video_id}: IRIS 5 completed but returned no transcript.")
 
     print("\n[usage] post-run:", iris.get_usage(lookback_days=7))
 

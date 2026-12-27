@@ -72,7 +72,7 @@ def _compute_api_state(iris: SignSpeakIrisClient, telemetry_path: Path) -> tuple
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or load_settings()
-    store = LibraryStore(cfg.library_path)
+    store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
     iris = SignSpeakIrisClient(
         api_key=cfg.sign_speak_api_key,
         base_url=cfg.sign_speak_base_url,
@@ -150,7 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title: str = Form(""),
         description: str = Form(""),
         license_name: str = Form("User Consented Upload"),
-        consent_confirmed: bool = Form(True),
+        consent_confirmed: bool = Form(False),
         min_segment_sec: float = Form(4.0),
         max_segment_sec: float = Form(18.0),
         auto_index: bool = Form(False),
@@ -236,6 +236,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             updated = _index_video_live(video, iris, model=chosen_model, hint=hint.strip() or None, mode=mode)
         except SignSpeakError as exc:
             raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         return store.upsert(updated)
 
     @app.patch("/api/videos/{video_id}/segments/{segment_id}", response_model=VideoRecord)
@@ -291,7 +293,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tmp_clip = cfg.uploads_dir / f"query_{uuid.uuid4().hex[:8]}{ext}"
         try:
             with tmp_clip.open("wb") as out:
-                shutil.copyfileobj(file.file, out)
+                written = 0
+                while chunk := file.file.read(1024 * 1024):
+                    written += len(chunk)
+                    if written > MAX_UPLOAD_BYTES:
+                        raise HTTPException(status_code=413, detail="Signed query clip exceeds 100 MB limit.")
+                    out.write(chunk)
 
             chosen_model = model.strip() or cfg.query_model
             if iris.is_configured:
@@ -342,7 +349,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
         if fmt == "json":
             return JSONResponse(
-                content=video.model_dump(mode="json"),
+                content=store.portable(video).model_dump(mode="json"),
                 headers={"Content-Disposition": f'attachment; filename="{video_id}_notes.json"'},
             )
         if fmt == "md":
@@ -399,6 +406,8 @@ def _index_video_live(
             response_format="json",
             metadata={"video_id": video.video_id, "mode": "whole"},
         )
+        # A completed whole-video job is already billed. Never silently submit
+        # every segment again if IRIS returns no timed segments.
         if res.segments:
             native_segs: list[SegmentRecord] = []
             for idx, s in enumerate(res.segments):
@@ -421,14 +430,41 @@ def _index_video_live(
                         input_seconds_billed=res.input_seconds if idx == 0 else 0.0,
                     )
                 )
-            return video.model_copy(update={"segments": native_segs, "index_source": "iris5_live"})
+        else:
+            # Keep one editable span tied to the completed job, even when empty.
+            native_segs = [
+                SegmentRecord(
+                    segment_id=f"{video.video_id}_iris_000",
+                    segment_index=0,
+                    start_sec=0.0,
+                    end_sec=video.duration_sec,
+                    duration_sec=video.duration_sec,
+                    motion_valley_score=1.0,
+                    split_reason="video_end",
+                    transcript=res.text,
+                    confidence=res.confidence,
+                    iris_job_id=res.job_id,
+                    iris_model=res.model,
+                    index_source="iris5_live",
+                    input_seconds_billed=res.input_seconds,
+                )
+            ]
+        return video.model_copy(update={"segments": native_segs, "index_source": "iris5_live"})
+
+    if use_whole:
+        raise FileNotFoundError(f"Video file not found: {full_path}")
+
+    missing = [seg.segment_id for seg in video.segments if not seg.clip_path or not Path(seg.clip_path).exists()]
+    if missing:
+        raise FileNotFoundError(
+            f"Segment clips are missing ({len(missing)}). Use --mode whole or regenerate the clips before per-segment indexing."
+        )
 
     updated_segments: list[SegmentRecord] = []
     for seg in video.segments:
         clip_path = Path(seg.clip_path) if seg.clip_path else None
         if not clip_path or not clip_path.exists():
-            updated_segments.append(seg)
-            continue
+            raise FileNotFoundError(f"Segment clip not found for {seg.segment_id}.")
         res = iris.translate_video_file(
             clip_path,
             model=model,

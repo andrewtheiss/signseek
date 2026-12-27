@@ -5,6 +5,7 @@ search and timestamp jumps immediately before running live IRIS 5 indexing.
 """
 from __future__ import annotations
 
+import argparse
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,9 +73,20 @@ SAMPLE_SPECS = [
 ]
 
 
-def seed() -> None:
+def seed(force: bool = False) -> None:
     cfg = load_settings(ROOT)
-    store = LibraryStore(cfg.library_path)
+    store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
+    existing = store.load_all()
+    protected = any(
+        v.index_source in {"iris5_live", "human_corrected"}
+        or any(s.index_source in {"iris5_live", "human_corrected"} for s in v.segments)
+        for v in existing
+    )
+    if protected and not force:
+        raise SystemExit(
+            "Library already contains live or corrected transcripts. "
+            "Refusing to overwrite it; pass --force to replace the entire library with demo samples."
+        )
     seg_cfg = SegmentationConfig(min_segment_sec=5.0, max_segment_sec=16.0, export_clips=True)
 
     records: list[VideoRecord] = []
@@ -128,4 +140,6 @@ def seed() -> None:
 
 
 if __name__ == "__main__":
-    seed()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--force", action="store_true", help="Replace existing live or corrected transcripts.")
+    seed(force=parser.parse_args().force)

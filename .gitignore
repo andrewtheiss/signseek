@@ -8,3 +8,6 @@ data/clips/
 data/api_telemetry.jsonl
 sample_media/*.webm
 sample_media/*.ogv
+.env.*
+intellect4-sprint/
+*.tmp

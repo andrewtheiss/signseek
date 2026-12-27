@@ -195,7 +195,7 @@ kbd {
 .segment-blocks { position: absolute; inset: 0; display: flex; }
 .seg-block {
   height: 100%; border-right: 1px dashed rgba(148, 163, 184, 0.45);
-  position: relative; transition: background 0.12s ease;
+  position: absolute; top: 0; box-sizing: border-box; transition: background 0.12s ease;
 }
 .seg-block:hover { background: rgba(56, 189, 248, 0.16); }
 .seg-block.active { background: rgba(56, 189, 248, 0.24); }

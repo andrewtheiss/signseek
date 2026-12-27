@@ -3,11 +3,14 @@
 Computes:
 - Angle 1: Real natural-pause segmentation vs. naive fixed-window (10s) chunking on the 3 open-licensed ASL videos.
 - Angle 2: Search retrieval Precision@1, MRR, and exact timestamp hit rate across typed queries.
-- Angle 3: Live IRIS 5 latency & scaling telemetry (if present in data/api_telemetry.jsonl) + official benchmark reference.
+- Angle 3: Live IRIS 5 latency, cost, and transcript coverage from the bundled evidence snapshot.
 """
 from __future__ import annotations
 
+import argparse
 import json
+import statistics
+import time
 import sys
 from pathlib import Path
 
@@ -23,7 +26,7 @@ from signseek.segmenter import SegmentationConfig, compute_motion_energy, find_p
 from signseek.store import LibraryStore
 
 
-EVAL_QUERIES = [
+LEGACY_DEMO_QUERIES = [
     # (query, expected_video_id, expected_segment_index, category)
     ("lightning safety", "nws-lightning-safety", 0, "exact"),
     ("visual cues dark clouds", "nws-lightning-safety", 1, "token"),
@@ -98,79 +101,174 @@ def eval_angle1(cfg_seg: SegmentationConfig) -> dict:
     }
 
 
-def eval_angle2(videos) -> dict:
-    p1_hits = 0
-    top3_hits = 0
-    rr_sum = 0.0
-    by_cat: dict[str, list[int]] = {}
-
-    for q, exp_vid, exp_seg, cat in EVAL_QUERIES:
-        res = search_library(videos, q, limit=10)
-        rank = None
-        for idx, m in enumerate(res.matches, start=1):
-            if m.video_id == exp_vid and m.segment_index == exp_seg:
-                rank = idx
-                break
-        hit1 = 1 if rank == 1 else 0
-        hit3 = 1 if (rank is not None and rank <= 3) else 0
-        p1_hits += hit1
-        top3_hits += hit3
-        rr_sum += (1.0 / rank) if rank else 0.0
-        by_cat.setdefault(cat, []).append(hit1)
-
-    n = len(EVAL_QUERIES)
+def _metrics(rows: list[dict]) -> dict:
+    n = len(rows)
+    if not n:
+        return {"num_queries": 0}
+    ranks = [r["first_relevant_rank"] for r in rows]
     return {
-        "index_mode": videos[0].index_source if videos else "unindexed",
         "num_queries": n,
-        "precision_at_1": round(p1_hits / n, 4),
-        "recall_at_3": round(top3_hits / n, 4),
-        "mrr": round(rr_sum / n, 4),
-        "by_category_p1": {k: round(sum(v) / len(v), 4) for k, v in by_cat.items()},
+        "precision_at_1": round(sum(r == 1 for r in ranks) / n, 4),
+        "hit_at_3": round(sum(r is not None and r <= 3 for r in ranks) / n, 4),
+        "recall_at_3": round(sum(r["recall_at_3"] for r in rows) / n, 4),
+        "mrr_at_10": round(sum(1.0 / r if r else 0.0 for r in ranks) / n, 4),
     }
 
 
-def eval_angle3(telemetry_path: Path) -> dict:
-    completed = []
-    if telemetry_path.exists():
-        for ln in telemetry_path.read_text(encoding="utf-8").splitlines():
-            if not ln.strip():
-                continue
-            row = json.loads(ln)
-            if row.get("status") == "completed" and row.get("input_seconds"):
-                completed.append(row)
-
-    if not completed:
-        return {
-            "live_completed_jobs": 0,
-            "status": "pending_credit_activation",
-            "note": "GET /v1/usage verified 200 OK (36,000s quota), but POST /v1/sign/translations returned HTTP 402 insufficient_credits (0.000 available).",
-        }
-
-    total_in_sec = sum(float(r["input_seconds"]) for r in completed)
-    total_lat_sec = sum(float(r["latency_ms"]) / 1000.0 for r in completed)
-    rtf = total_lat_sec / total_in_sec if total_in_sec > 0 else 0.0
-    lecture_45m_sec = 45 * 60
+def _row(query: str, category: str, relevant: set, ranked: list) -> dict:
+    rank = next((i for i, key in enumerate(ranked, start=1) if key in relevant), None)
     return {
-        "live_completed_jobs": len(completed),
-        "total_input_seconds": round(total_in_sec, 2),
-        "mean_latency_sec": round(total_lat_sec / len(completed), 2),
-        "real_time_factor": round(rtf, 3),
-        "extrapolated_45m_lecture_serial_min": round((lecture_45m_sec * rtf) / 60.0, 2),
-        "extrapolated_45m_lecture_3workers_min": round((lecture_45m_sec * rtf) / 180.0, 2),
+        "query": query,
+        "category": category,
+        "relevant": [list(k) for k in sorted(relevant)],
+        "top3": [list(k) for k in ranked[:3]],
+        "first_relevant_rank": rank,
+        "recall_at_3": len(set(ranked[:3]) & relevant) / len(relevant) if relevant else 0.0,
+    }
+
+
+def eval_angle2(videos) -> dict:
+    bench = json.loads((ROOT / "data" / "search_benchmark.json").read_text(encoding="utf-8"))
+    rows, baseline_rows, latencies = [], [], []
+    for item in bench["queries"]:
+        q = item["query"]
+        relevant = {(r["video_id"], r["segment_index"]) for r in item["relevant"]}
+        t0 = time.perf_counter()
+        res = search_library(videos, q, limit=10)
+        latencies.append((time.perf_counter() - t0) * 1000.0)
+        ranked = [(m.video_id, m.segment_index) for m in res.matches]
+        rows.append(_row(q, item["category"], relevant, ranked))
+
+        # Baseline: case-insensitive literal substring search, in library order.
+        baseline = [
+            (v.video_id, s.segment_index)
+            for v in videos for s in v.segments
+            if q.lower() in s.transcript.lower()
+        ][:10]
+        baseline_rows.append(_row(q, item["category"], relevant, baseline))
+
+    legacy_rows = []
+    for q, vid, idx, cat in LEGACY_DEMO_QUERIES:
+        res = search_library(videos, q, limit=10)
+        legacy_rows.append(_row(q, cat, {(vid, idx)}, [(m.video_id, m.segment_index) for m in res.matches]))
+
+    negatives = []
+    for q in bench["negative_queries"]:
+        res = search_library(videos, q, limit=10)
+        negatives.append({"query": q, "total_matches": res.total_matches})
+
+    categories = list(dict.fromkeys(r["category"] for r in rows))
+    return {
+        "index_sources": sorted({s.index_source for v in videos for s in v.segments}),
+        **_metrics(rows),
+        "by_category": {c: _metrics([r for r in rows if r["category"] == c]) for c in categories},
+        "literal_substring_baseline": _metrics(baseline_rows),
+        "legacy_demo_benchmark_on_current_library": _metrics(legacy_rows),
+        "negative_queries": negatives,
+        "negative_queries_with_no_matches": sum(n["total_matches"] == 0 for n in negatives),
+        "median_search_ms": round(statistics.median(latencies), 3) if latencies else None,
+        "queries": rows,
+    }
+
+
+def eval_angle3(videos, evidence_path: Path | None = None) -> dict:
+    path = evidence_path or ROOT / "data" / "live_iris5_evidence.json"
+    if not path.exists():
+        return {"status": "no_live_evidence"}
+    ev = json.loads(path.read_text(encoding="utf-8"))
+    rates = ev["rates_usd_per_minute"]
+    latency = {t["job_id"]: t["latency_ms"] / 1000.0 for t in ev["telemetry"] if t.get("job_id")}
+    jobs = []
+    for j in ev["jobs"]:
+        meta = j.get("metadata") or {}
+        if j["model"] == "iris.5.glance":
+            role = "signed_search"
+        elif meta.get("mode") == "whole":
+            role = "whole_video_indexing"
+        else:
+            role = "redundant_segment_fallback"
+        seconds = float((j.get("usage") or {}).get("input_seconds") or 0.0)
+        jobs.append({
+            "job_id": j["id"],
+            "video_id": meta.get("video_id"),
+            "model": j["model"],
+            "role": role,
+            "status": j["status"],
+            "input_seconds": seconds,
+            "latency_sec": round(latency[j["id"]], 3) if j["id"] in latency else None,
+            "cost_usd": round(seconds / 60.0 * rates[j["model"]], 6),
+            "has_transcript": bool((j.get("text") or "").strip()),
+            "confidence": j.get("confidence"),
+        })
+
+    whole = [j for j in jobs if j["role"] == "whole_video_indexing"]
+    whole_lat = [j["latency_sec"] for j in whole if j["latency_sec"] is not None]
+    whole_sec = sum(j["input_seconds"] for j in whole)
+    credits = sum(float(r.get("credits") or 0.0) for r in ev["usage"]["data"])
+    coverage = []
+    for v in videos:
+        nonempty = [s for s in v.segments if s.transcript.strip()]
+        covered = sum(max(0.0, min(s.end_sec, v.duration_sec) - max(0.0, s.start_sec)) for s in nonempty)
+        coverage.append({
+            "video_id": v.video_id,
+            "segments": len(v.segments),
+            "nonempty_segments": len(nonempty),
+            "live_segments": sum(s.index_source == "iris5_live" for s in v.segments),
+            "duration_sec": v.duration_sec,
+            "transcribed_span_sec": round(covered, 3),
+            "transcribed_span_pct": round(100.0 * covered / v.duration_sec, 1) if v.duration_sec else 0.0,
+        })
+
+    signed = ev["signed_search"]
+    sr = signed["response"]
+    return {
+        "jobs": jobs,
+        "whole_video_jobs": len(whole),
+        "whole_video_input_seconds": round(whole_sec, 3),
+        "whole_video_total_latency_sec": round(sum(whole_lat), 3),
+        "whole_video_mean_latency_sec": round(statistics.mean(whole_lat), 3) if whole_lat else None,
+        "whole_video_latency_per_input_second": round(sum(whole_lat) / whole_sec, 3) if whole_sec else None,
+        "cost_usd_by_role": {
+            role: round(sum(j["cost_usd"] for j in jobs if j["role"] == role), 6)
+            for role in dict.fromkeys(j["role"] for j in jobs)
+        },
+        "total_calculated_cost_usd": round(sum(j["cost_usd"] for j in jobs), 6),
+        "reported_credits": round(credits, 3),
+        "reported_cost_usd": round(credits * ev["usd_per_credit"], 6),
+        "reported_input_seconds": ev["usage"]["quota"]["input_seconds"]["used_seconds"],
+        "coverage": coverage,
+        "signed_search": {
+            "status_code": signed["status_code"],
+            "mode": sr["mode"],
+            "model": sr["model"],
+            "recognized_text": sr["recognized_text"],
+            "latency_sec": round(sr["latency_ms"] / 1000.0, 3),
+            "total_matches": sr["search"]["total_matches"],
+            "top_match": (
+                {k: sr["search"]["matches"][0][k] for k in ("video_id", "segment_index", "start_sec", "transcript")}
+                if sr["search"]["matches"] else None
+            ),
+        },
     }
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="Also save the JSON report to this path.")
+    args = parser.parse_args()
     cfg = load_settings(ROOT)
-    store = LibraryStore(cfg.library_path)
+    store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
     videos = store.load_all()
 
     a1 = eval_angle1(SegmentationConfig(min_segment_sec=5.0, max_segment_sec=16.0, export_clips=False))
     a2 = eval_angle2(videos)
-    a3 = eval_angle3(cfg.telemetry_path)
+    a3 = eval_angle3(videos)
 
-    report = {"angle1_segmentation": a1, "angle2_retrieval": a2, "angle3_latency": a3}
-    print(json.dumps(report, indent=2))
+    report = {"angle1_segmentation": a1, "angle2_retrieval": a2, "angle3_live_iris5": a3}
+    text = json.dumps(report, indent=2, ensure_ascii=False)
+    if args.output:
+        args.output.write_text(text + "\n", encoding="utf-8")
+    print(text)
 
 
 if __name__ == "__main__":

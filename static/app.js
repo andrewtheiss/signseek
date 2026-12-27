@@ -162,22 +162,42 @@
     els.exportVtt.href = "/api/videos/" + vid.video_id + "/export/vtt";
     els.exportSrt.href = "/api/videos/" + vid.video_id + "/export/srt";
 
-    els.licenseBar.innerHTML =
-      "<strong>Media License:</strong> " + vid.license_name +
-      (vid.attribution ? " · <strong>Attribution:</strong> " + vid.attribution : "") +
-      (vid.source_url ? ' · <a href="' + vid.source_url + '" target="_blank" rel="noopener">Source</a>' : "");
+    els.licenseBar.replaceChildren();
+    const addLabel = (label, value) => {
+      const strong = document.createElement("strong");
+      strong.textContent = label;
+      els.licenseBar.append(strong, document.createTextNode(" " + (value || "")));
+    };
+    addLabel("Media License:", vid.license_name);
+    if (vid.attribution) {
+      els.licenseBar.append(document.createTextNode(" · "));
+      addLabel("Attribution:", vid.attribution);
+    }
+    if (vid.source_url) {
+      try {
+        const url = new URL(vid.source_url, window.location.href);
+        if (url.protocol === "https:" || url.protocol === "http:") {
+          const link = document.createElement("a");
+          link.href = url.href;
+          link.target = "_blank";
+          link.rel = "noopener";
+          link.textContent = "Source";
+          els.licenseBar.append(document.createTextNode(" · "), link);
+        }
+      } catch (_) {
+        // Ignore invalid source URLs.
+      }
+    }
 
     if (changed) {
+      state.loopBounds = null;
+      state.activeSegmentIndex = -1;
+      els.visualCaptionOverlay.textContent = "";
       els.videoPlayer.src = vid.media_url;
       els.videoPlayer.load();
     }
     if (seekToSec !== null) {
-      const jump = () => {
-        els.videoPlayer.currentTime = Math.max(0, seekToSec);
-        els.videoPlayer.play().catch(() => {});
-      };
-      if (els.videoPlayer.readyState >= 1) jump();
-      else els.videoPlayer.addEventListener("loadedmetadata", jump, { once: true });
+      seekPlayer(seekToSec);
     }
 
     renderMotionSparkline(vid);
@@ -225,7 +245,8 @@
     for (const seg of vid.segments) {
       const div = document.createElement("div");
       div.className = "seg-block";
-      div.style.width = ((seg.duration_sec / total) * 100) + "%";
+      div.style.left = (Math.max(0, seg.start_sec) / total * 100) + "%";
+      div.style.width = (Math.max(0, Math.min(seg.end_sec, total) - seg.start_sec) / total * 100) + "%";
       div.title = "Segment " + (seg.segment_index + 1) + " (" + fmtTime(seg.start_sec) + " - " + fmtTime(seg.end_sec) + ")";
       div.innerHTML = '<span class="seg-block-label">' + fmtTime(seg.start_sec) + "</span>";
       div.addEventListener("click", (e) => {
@@ -251,7 +272,10 @@
           '<button class="btn btn-ghost btn-sm edit-seg-btn" type="button" title="Correct AI translation">Edit</button>' +
         "</div>" +
         '<div class="card-text"></div>';
-      card.querySelector(".card-text").textContent = seg.transcript || "(Unindexed — click Index with IRIS 5)";
+      card.querySelector(".card-text").textContent = seg.transcript ||
+        (seg.index_source === "iris5_live"
+          ? "(IRIS 5 returned no transcript for this video — click Edit to add one)"
+          : "(Unindexed — click Index with IRIS 5)");
       card.addEventListener("click", () => jumpTo(vid.video_id, seg.start_sec, seg.end_sec));
       card.querySelector(".edit-seg-btn").addEventListener("click", async (e) => {
         e.stopPropagation();
@@ -307,10 +331,13 @@
       card.innerHTML =
         '<div class="card-top">' +
           '<span class="ts-chip">' + fmtTime(m.start_sec) + "</span>" +
-          '<span class="muted">' + m.video_title.slice(0, 22) + "</span>" +
+          '<span class="muted match-video-title"></span>' +
           '<span class="badge ' + badge.cls + '">' + m.match_type + " · " + m.score.toFixed(2) + "</span>" +
         "</div>" +
         '<div class="card-text">' + m.snippet_html + "</div>";
+      const titleEl = card.querySelector(".match-video-title");
+      titleEl.textContent = m.video_title.slice(0, 22);
+      titleEl.title = m.video_title;
       card.addEventListener("click", () => activateMatch(idx));
       els.matchesPane.appendChild(card);
     });
@@ -336,18 +363,49 @@
   }
 
   function jumpTo(videoId, startSec, endSec = null) {
-    state.loopBounds = endSec !== null ? { start: Math.max(0, startSec), end: endSec } : null;
+    const target = state.videos.find((v) => v.video_id === videoId);
+    if (!target) return;
     if (!state.activeVideo || state.activeVideo.video_id !== videoId) {
       selectVideo(videoId, startSec);
     } else {
+      seekPlayer(startSec);
+    }
+    state.loopBounds = endSec !== null
+      ? { start: Math.max(0, startSec), end: Math.min(endSec, target.duration_sec) }
+      : null;
+  }
+
+  let pendingSeek = null;
+  function seekPlayer(startSec) {
+    if (pendingSeek) {
+      els.videoPlayer.removeEventListener("loadedmetadata", pendingSeek);
+      pendingSeek = null;
+    }
+    const seek = () => {
+      pendingSeek = null;
       els.videoPlayer.currentTime = Math.max(0, startSec);
       els.videoPlayer.play().catch(() => {});
+    };
+    if (els.videoPlayer.readyState >= 1) seek();
+    else {
+      pendingSeek = seek;
+      els.videoPlayer.addEventListener("loadedmetadata", seek, { once: true });
     }
   }
 
   let searchDebounce = null;
+  let searchSeq = 0;
+  let lastSearchKey = null;
+  function searchKey(query) {
+    const scope = els.searchScope.value === "current" && state.activeVideo ? state.activeVideo.video_id : "";
+    return JSON.stringify([(query || "").trim(), scope]);
+  }
   async function runSearch(query, autoJump = false) {
+    clearTimeout(searchDebounce);
+    searchDebounce = null;
+    const seq = ++searchSeq;
     const q = (query || "").trim();
+    lastSearchKey = searchKey(q);
     if (!q) {
       state.matches = [];
       state.activeMatchIndex = -1;
@@ -361,7 +419,16 @@
     if (scope === "current" && state.activeVideo) {
       params.set("video_id", state.activeVideo.video_id);
     }
-    const res = await fetch("/api/search?" + params.toString()).then((r) => r.json());
+    let res;
+    try {
+      const resp = await fetch("/api/search?" + params.toString());
+      if (!resp.ok) throw new Error("Search failed");
+      res = await resp.json();
+    } catch (_) {
+      if (seq === searchSeq) showToast("Search failed — check that the local server is running.");
+      return;
+    }
+    if (seq !== searchSeq) return;
     state.matches = res.matches || [];
     state.activeMatchIndex = state.matches.length > 0 ? 0 : -1;
     updateMatchCounter();
@@ -473,7 +540,7 @@
     }
     if (e.target === els.searchInput && e.key === "Enter") {
       e.preventDefault();
-      if (state.matches.length === 0) runSearch(els.searchInput.value, true);
+      if (state.matches.length === 0 || lastSearchKey !== searchKey(els.searchInput.value)) runSearch(els.searchInput.value, true);
       else if (e.shiftKey) activateMatch((state.activeMatchIndex - 1 + state.matches.length) % state.matches.length);
       else activateMatch((state.activeMatchIndex + 1) % state.matches.length);
       return;
@@ -594,6 +661,10 @@
       return;
     }
 
+    clearTimeout(searchDebounce);
+    searchDebounce = null;
+    ++searchSeq;
+    lastSearchKey = searchKey(data.recognized_text);
     stopCamera();
     els.signModal.classList.add("hidden");
     els.signedQueryBanner.classList.remove("hidden");

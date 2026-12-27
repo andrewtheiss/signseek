@@ -10,3 +10,6 @@ All sample ASL videos included in `sample_media/` are verified open-licensed or 
 
 ## Transcoding Note
 Original `.webm` and `.ogv` downloads from Wikimedia Commons were transcoded locally to H.264 `.mp4` (`yuv420p`, `+faststart`, video-only) via FFmpeg for universal browser playback and deterministic frame analysis.
+
+## Signed-Search Query Clip
+`nws_lightning_query.mp4` is a 10-second excerpt (1–11 seconds) of the public-domain National Weather Service video `nws_lightning_safety.mp4`, resized to 640 pixels wide for use as a signed-search query.
