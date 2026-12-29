@@ -58,6 +58,16 @@ test("mode labels are exact, and a saved result is never called live", () => {
   assert.equal(clip.badge, "Live IRIS 5 · real time · chosen clip (iris.5.glance)");
   assert.match(clip.detail, /chosen video clip, not a camera/);
 
+  // A saved result only says "nothing was sent" when that is true.
+  const replayed = helpers.describeResult({ mode: "iris5_saved", model: "iris.5.glance", savedSource: "sign_speak", savedRecordedAt: "2026-12-27T13:53:44+00:00" });
+  assert.equal(replayed.badge, "Saved IRIS 5 result (iris.5.glance)");
+  assert.match(replayed.detail, /Dec 27, 2026.*sent to Sign-Speak, which returned that earlier result/);
+  assert.ok(!/Nothing new was sent/.test(replayed.detail) && !/live/i.test(replayed.badge + replayed.detail));
+  const afterLive = helpers.describeResult({ mode: "iris5_saved", model: "iris.5.glance", savedSource: "local", liveAttempted: true });
+  assert.equal(afterLive.badge, "Saved IRIS 5 result (iris.5.glance)");
+  assert.match(afterLive.detail, /saved result\. A real-time attempt was made first and did not finish.*may have been sent to Sign-Speak just now/);
+  assert.ok(!/Nothing new was sent/.test(afterLive.detail) && !/live/i.test(afterLive.badge + afterLive.detail));
+
   for (const mode of [undefined, "demo_fallback", "cached"]) {
     const other = helpers.describeResult({ mode, model: "x" });
     assert.ok(!/live|saved/i.test(other.badge));
@@ -413,15 +423,29 @@ test("real-time take: session opens with the camera, interim text shows, latency
   const session = rt.made[0];
   assert.deepEqual(session.calls, ["connect"]);
   assert.equal(session.creds.client_secret, SESSION.client_secret);
-  assert.equal(session.track, page.tracks[0]);
+  // The session is opened early, but with a switched-off copy of the camera track:
+  // the camera picture does not leave the device before a take is being recorded.
+  const [copy] = page.clones;
+  assert.equal(session.track, copy);
+  assert.notEqual(session.track, page.tracks[0]);
+  assert.equal(copy.cloneOf, page.tracks[0]);
+  assert.equal(session.sendingAt.connect, false);
+  assert.equal(copy.enabled, false);
+  assert.equal(page.tracks[0].enabled, true); // the preview is not affected
+  assert.match(page.el("signModalStatus").textContent, /No video is sent until you record/);
   assert.equal(page.el("realtimeBadge").textContent, "Live recognition: ready");
 
   page.el("recordSignBtn").click();
   await page.flush();
-  await page.advance(3000);
+  await page.advance(2900);
+  assert.equal(copy.enabled, false); // still held back during the 3-2-1 countdown
+  await page.advance(100);
   assert.deepEqual(session.calls, ["connect", "start"]);
+  assert.equal(session.sendingAt.start, true); // switched on exactly when recording starts
+  assert.equal(copy.enabled, true);
   assert.match(page.el("signStageLabel").textContent, /live recognition/);
   assert.equal(page.recorders.length, 1); // backup recording in case the live call fails
+  assert.equal(page.recorders[0].stream.getVideoTracks()[0], page.tracks[0]);
 
   session.opts.onDelta({ text: "Deaf", itemId: "item_1", segments: [] });
   assert.match(page.el("signInterimText").textContent, /Live text so far.*Deaf/);
@@ -430,6 +454,8 @@ test("real-time take: session opens with the camera, interim text shows, latency
   await page.flush();
 
   assert.deepEqual(session.calls, ["connect", "start", "stop", "hangUp"]);
+  assert.deepEqual(copy.enabledLog, [false, true, false, false]); // off, on for the take, off at Stop, off at hang-up
+  assert.equal(copy.stopped, true);
   assert.equal(page.requestsTo("POST", "/api/search/sign").length, 0); // nothing uploaded when the live call works
   const [search] = page.requestsTo("GET", "/api/search");
   assert.match(search.url, /q=Deaf\+culture/);
@@ -490,6 +516,165 @@ test("closing mid-recording in real-time mode hangs up, and nothing is searched"
   assert.equal(page.requestsTo("GET", "/api/search").length, 0);
   assert.equal(page.el("signedQueryBanner").visible, false);
   assert.equal(page.tracks[0].stopped, true);
+  assert.equal(page.clones[0].enabled, false);
+  assert.equal(page.clones[0].stopped, true);
+});
+
+// ------------------------------------------------------------------ the camera picture is only sent while recording
+const rtRoutes = (extra = {}) => ({
+  "POST /api/realtime/session": () => ({ status: 200, body: SESSION }),
+  "GET /api/search": () => ({ status: 200, body: SEARCH }),
+  ...signRoute(LIVE), ...extra,
+});
+
+test("Cancel during the countdown: the camera picture was never sent, and the message is true", async () => {
+  const rt = fakeRealtime();
+  const page = await loadPage({ status: rtStatus, realtime: rt, routes: rtRoutes() });
+  page.el("openSignSearchBtn").click();
+  await page.flush();
+  page.el("startCamBtn").click();
+  await page.flush();
+  page.el("recordSignBtn").click();
+  await page.advance(1500); // mid-countdown
+  page.el("cancelSignBtn").click();
+  await page.advance(15000);
+
+  const [copy] = page.clones;
+  assert.ok(!copy.enabledLog.includes(true)); // never switched on
+  assert.equal(copy.stopped, true);
+  assert.deepEqual(rt.made[0].calls, ["connect", "hangUp"]); // slr.start was never sent
+  assert.equal(page.recorders.length, 0);
+  assert.equal(page.el("signModalStatus").textContent, "Canceled before recording started. No video was sent.");
+  assert.equal(page.tracks[0].stopped, false); // camera stays on for another try
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 0);
+});
+
+test("an idle camera never sends its picture, however long it stays on", async () => {
+  const rt = fakeRealtime();
+  const page = await loadPage({ status: rtStatus, realtime: rt, routes: rtRoutes() });
+  page.el("openSignSearchBtn").click();
+  await page.flush();
+  page.el("startCamBtn").click();
+  await page.advance(120000, 1000);
+  assert.ok(page.clones.length >= 1);
+  for (const copy of page.clones) assert.ok(!copy.enabledLog.includes(true));
+  for (const session of rt.made) assert.equal(session.sendingAt.connect, false);
+  assert.ok(rt.made.every((session) => session.track !== page.tracks[0]));
+});
+
+test("if live recognition does not start, the picture is switched off again and the recording is used", async () => {
+  const rt = fakeRealtime({ start: async () => { const e = new Error("no"); e.name = "RealtimeError"; e.code = "start_timeout"; throw e; } });
+  const page = await loadPage({ status: rtStatus, realtime: rt, routes: rtRoutes() });
+  await startRecording(page);
+  await page.flush();
+  assert.equal(page.clones[0].enabled, false);
+  assert.equal(page.el("signStageLabel").textContent, "Recording");
+  await page.advance(2000);
+  page.el("stopSignBtn").click();
+  await page.flush();
+  assert.ok(!rt.made[0].calls.includes("stop"));
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 1);
+  assert.equal(page.el("signedQueryMode").textContent, "Live IRIS 5 (iris.5.glance)");
+});
+
+test("a camera track that can't be copied is never handed to a live session", async () => {
+  const rt = fakeRealtime();
+  const page = await loadPage({ status: rtStatus, realtime: rt, noTrackClone: true, routes: rtRoutes() });
+  await startRecording(page);
+  await page.advance(2000);
+  page.el("stopSignBtn").click();
+  await page.flush();
+  assert.equal(rt.made.length, 0);
+  assert.equal(page.requestsTo("POST", "/api/realtime/session").length, 0);
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 1); // recorded and sent the regular way
+});
+
+// ------------------------------------------------------------------ retries after a live failure
+test("after a live take fails, another session is not started straight away; a later take tries again", async () => {
+  const fail = async () => { const e = new Error("gone"); e.name = "RealtimeError"; e.code = "insufficient_credits"; throw e; };
+  const rt = fakeRealtime({ stop: fail });
+  const page = await loadPage({
+    status: rtStatus, realtime: rt,
+    routes: rtRoutes(signRoute({ detail: "Sign-Speak API HTTP 402 (insufficient_credits)" }, 402)),
+  });
+  await startRecording(page);
+  await page.advance(2000);
+  page.el("stopSignBtn").click();
+  await page.flush();
+  assert.match(page.el("signModalStatus").textContent, /insufficient_credits/);
+  assert.equal(page.el("signModal").visible, true);
+  assert.equal(page.requestsTo("POST", "/api/realtime/session").length, 1); // no eager second start
+  assert.equal(page.el("realtimeBadge").textContent, "Live recognition: starts when you record");
+
+  await page.advance(21000, 1000);
+  assert.equal(page.requestsTo("POST", "/api/realtime/session").length, 1); // still waiting for the user
+  page.el("recordSignBtn").click();
+  await page.flush();
+  assert.equal(page.requestsTo("POST", "/api/realtime/session").length, 2); // the next take tries live again
+});
+
+test("a session that could not start is retried on a later take, not on every take", async () => {
+  let mints = 0;
+  const rt = fakeRealtime();
+  const page = await loadPage({
+    status: rtStatus, realtime: rt,
+    routes: rtRoutes({
+      "POST /api/realtime/session": () => (++mints === 1 ? { status: 502, body: { detail: "Could not reach Sign-Speak to start a real-time session." } } : { status: 200, body: SESSION }),
+      ...signRoute({ detail: "busy" }, 503),
+    }),
+  });
+  await startRecording(page); // within the wait: records a clip, no second start
+  assert.equal(mints, 1);
+  await page.advance(2000);
+  page.el("stopSignBtn").click();
+  await page.flush();
+  assert.equal(page.el("signModal").visible, true);
+  assert.equal(mints, 1);
+
+  await page.advance(20000, 1000);
+  page.el("recordSignBtn").click();
+  await page.flush();
+  await page.advance(3000);
+  assert.equal(mints, 2);
+  assert.deepEqual(rt.made.at(-1).calls, ["connect", "start"]); // real time is back without reopening the dialog
+});
+
+// ------------------------------------------------------------------ a broken recorder
+test("a recorder that won't start: the regular path says so and the controls still work", async () => {
+  const page = await loadPage({ status: liveStatus, recorderFault: "start", routes: signRoute(LIVE) });
+  await startRecording(page);
+  assert.match(page.el("signModalStatus").textContent, /can't record video/);
+  assert.equal(page.el("recordSignBtn").disabled, false); // not stuck in "preparing"
+  assert.equal(page.el("stopSignBtn").disabled, true);
+  assert.equal(page.el("cancelSignBtn").visible, false);
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 0);
+});
+
+for (const fault of ["start", "stop", "silent"]) {
+  test("a broken backup recorder (" + fault + ") does not hold back a finished live result", async () => {
+    const rt = fakeRealtime();
+    const page = await loadPage({ status: rtStatus, realtime: rt, recorderFault: fault, routes: rtRoutes() });
+    await startRecording(page);
+    assert.deepEqual(rt.made[0].calls, ["connect", "start"]);
+    await page.advance(2000);
+    page.el("stopSignBtn").click();
+    await page.flush();
+    await page.advance(1500); // at most a short wait for the recording, which is only shown back
+    assert.equal(page.el("signedQueryMode").textContent, "Live IRIS 5 · real time (iris.5.glance)");
+    assert.equal(page.el("signModal").visible, false);
+    assert.equal(page.requestsTo("POST", "/api/search/sign").length, 0);
+  });
+}
+
+test("a recorder that never hands over the recording ends with a clear message, not a hang", async () => {
+  const page = await loadPage({ status: liveStatus, recorderFault: "silent", routes: signRoute(LIVE) });
+  await startRecording(page);
+  await page.advance(2000);
+  page.el("stopSignBtn").click();
+  await page.advance(4000);
+  assert.match(page.el("signModalStatus").textContent, /Nothing was recorded/);
+  assert.equal(page.el("recordSignBtn").disabled, false);
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 0);
 });
 
 test("an idle live session is closed after 90 seconds and reopened on the next take", async () => {
@@ -546,6 +731,129 @@ test("live clip recognition falls back to a regular request when the call fails"
   const [upload] = page.requestsTo("POST", "/api/search/sign");
   assert.equal(upload.body.entries[0].filename, "query.mp4");
   assert.equal(page.el("signedQueryMode").textContent, "Live IRIS 5 (iris.5.glance)");
+});
+
+async function liveClipPage(rt, extra = {}, sign = LIVE) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const page = await loadPage({
+    status: rtStatus, realtime: rt,
+    routes: rtRoutes({ "POST /api/search/sign": async () => { await gate; return { status: 200, body: sign }; }, ...extra }),
+  });
+  page.el("openSignSearchBtn").click();
+  await page.flush();
+  page.el("signClipInput").files = [page.file("query.mp4", 8)];
+  return { page, release };
+}
+
+test("while a failed live clip is sent the regular way, the stage no longer says live", async () => {
+  const rt = fakeRealtime({ connect: async () => { const e = new Error("no"); e.name = "RealtimeError"; e.code = "admit_timeout"; throw e; } });
+  const { page, release } = await liveClipPage(rt);
+  page.el("liveClipBtn").click();
+  await page.flush();
+  await page.advance(5000);
+  // The regular request is in flight (about 24 s in real use). Nothing on screen may call it live.
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 1);
+  assert.equal(page.el("signStageLabel").textContent, "Your clip");
+  assert.ok(!/live/i.test(page.el("signStageLabel").textContent));
+  assert.ok(!page.el("signStageLabel").classList.contains("live"));
+  assert.equal(page.el("signInterimText").visible, false);
+  assert.match(page.el("signModalStatus").textContent, /Live recognition isn't available \(admit timeout\)\. Sending the clip the regular way\. Recognizing with IRIS 5/);
+  release();
+  await page.flush();
+  assert.equal(page.el("signedQueryMode").textContent, "Live IRIS 5 (iris.5.glance)");
+});
+
+test("a saved result shown after a failed live attempt does not claim nothing was sent", async () => {
+  const rt = fakeRealtime({ stop: async () => { const e = new Error("late"); e.name = "RealtimeError"; e.code = "final_timeout"; throw e; } });
+  const { page, release } = await liveClipPage(rt, {}, { ...SAVED, saved_source: "local" });
+  page.el("liveClipBtn").click();
+  await page.flush();
+  page.el("webcamPreview").currentTime = 8;
+  page.el("webcamPreview").end(); // the whole clip was streamed, then the final text never came
+  await page.flush();
+  assert.deepEqual(rt.made[0].calls, ["connect", "start", "stop", "hangUp"]);
+  assert.equal(page.el("signStageLabel").textContent, "Your clip");
+  release();
+  await page.flush();
+  assert.equal(page.el("signedQueryMode").textContent, "Saved IRIS 5 result (iris.5.glance)");
+  const note = page.el("signedQueryNote").textContent;
+  assert.ok(!/Nothing new was sent/.test(note), note);
+  assert.match(note, /real-time attempt was made first and did not finish.*may have been sent to Sign-Speak just now/);
+});
+
+test("a saved result with no live attempt still says nothing was sent; a Sign-Speak replay says it was", async () => {
+  // The session could not even be minted, so no video went anywhere.
+  const rt = fakeRealtime();
+  const { page, release } = await liveClipPage(rt, { "POST /api/realtime/session": () => ({ status: 429, body: { detail: "Too many real-time sessions were started." } }) }, { ...SAVED, saved_source: "local" });
+  page.el("liveClipBtn").click();
+  await page.flush();
+  release();
+  await page.flush();
+  assert.match(page.el("signedQueryNote").textContent, /Nothing new was sent to Sign-Speak/);
+
+  const b = await loadPage({ status: liveStatus, routes: signRoute({ ...SAVED, saved_source: "sign_speak", example_id: null }) });
+  b.el("openSignSearchBtn").click();
+  await b.flush();
+  b.el("signClipInput").files = [b.file("clip.mp4", 10)];
+  b.el("signUploadForm").dispatch("submit");
+  await b.flush();
+  assert.equal(b.el("signedQueryMode").textContent, "Saved IRIS 5 result (iris.5.glance)");
+  assert.match(b.el("signedQueryNote").textContent, /sent to Sign-Speak, which returned that earlier result/);
+  assert.ok(!/Nothing new was sent/.test(b.el("signedQueryNote").textContent));
+});
+
+for (const [name, breakIt, waitMs] of [
+  ["stops moving", () => {}, 3000],
+  ["reports a playback error", (page) => page.el("webcamPreview").fail(), 0],
+  ["never starts playing", (page) => { page.playHangs = true; }, 3000],
+]) {
+  test("a clip that " + name + " cannot hold a live session open", async () => {
+    const rt = fakeRealtime();
+    const { page, release } = await liveClipPage(rt);
+    if (name === "never starts playing") breakIt(page);
+    page.el("liveClipBtn").click();
+    await page.flush();
+    assert.deepEqual(rt.made[0].calls, ["connect", "start"]);
+    if (name !== "never starts playing") breakIt(page);
+    await page.advance(waitMs + 100);
+    await page.flush();
+    // Hung up within seconds, not held for as long as the video stays stuck.
+    assert.deepEqual(rt.made[0].calls, ["connect", "start", "hangUp"]);
+    assert.equal(page.requestsTo("POST", "/api/search/sign").length, 1);
+    assert.equal(page.el("signStageLabel").textContent, "Your clip");
+    assert.match(page.el("signModalStatus").textContent, /stopped playing before it finished.*Sending the clip the regular way/);
+    await page.advance(100000, 1000);
+    assert.deepEqual(rt.made[0].calls, ["connect", "start", "hangUp"]);
+    release();
+    await page.flush();
+    assert.equal(page.el("signedQueryMode").textContent, "Live IRIS 5 (iris.5.glance)");
+  });
+}
+
+test("a slowly playing clip is cut off by the wall clock, even though it keeps moving", async () => {
+  const rt = fakeRealtime();
+  const { page } = await liveClipPage(rt);
+  page.el("liveClipBtn").click();
+  await page.flush();
+  const video = page.el("webcamPreview");
+  for (let i = 0; i < 125; i++) { video.currentTime += 0.01; await page.advance(100); } // 12.5 s of wall clock for an 8 s clip
+  assert.deepEqual(rt.made[0].calls, ["connect", "start"]);
+  for (let i = 0; i < 10; i++) { video.currentTime += 0.01; await page.advance(100); } // past 8 s + 5 s
+  assert.deepEqual(rt.made[0].calls, ["connect", "start", "hangUp"]);
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 1);
+});
+
+test("a clip the browser can't read is refused at once, without waiting out a timeout", async () => {
+  const page = await loadPage({ status: rtStatus, realtime: fakeRealtime(), routes: rtRoutes() });
+  page.el("openSignSearchBtn").click();
+  await page.flush();
+  page.el("signClipInput").files = [page.file("broken.mp4", "unreadable")];
+  page.el("liveClipBtn").click();
+  await page.flush(); // no timers advanced
+  assert.match(page.el("signModalStatus").textContent, /can't play that clip/);
+  assert.equal(page.el("liveClipBtn").disabled, false);
+  assert.equal(page.requestsTo("POST", "/api/realtime/session").length, 0);
 });
 
 // ------------------------------------------------------------------ chips and banner

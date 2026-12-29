@@ -21,6 +21,10 @@
   const MAX_CLIP_SEC = 20; // longest clip accepted for signed search
   const MIN_RECORD_MS = 700;
   const COUNTDOWN_FROM = 3;
+  const CLIP_STALL_MS = 3000; // a clip being recognized live that stops moving for this long has stalled
+  const CLIP_GRACE_SEC = 5; // wall-clock allowance on top of the clip's length
+  const RT_RETRY_MS = 20000; // after a live session fails, don't open another one for this long
+  const RECORDER_WAIT_MS = 4000; // longest to wait for the recorder to hand over the recording
 
   // The exact label for each response mode. "iris5_live" is only ever a new job.
   const MODE_LABELS = Object.freeze({ iris5_live: "Live IRIS 5", iris5_saved: "Saved IRIS 5 result" });
@@ -41,7 +45,9 @@
   /**
    * Badge and explanation for a signed-search result.
    * info: { mode, model, via: "rest" | "realtime", source: "camera" | "clip" | "example",
-   *         latencyMs, savedRecordedAt, savedLatencyMs }
+   *         latencyMs, savedRecordedAt, savedLatencyMs,
+   *         savedSource: "local" | "sign_speak",  // who replayed a saved result
+   *         liveAttempted }                       // a real-time attempt was made first and did not finish
    */
   function describeResult(info) {
     const i = info || {};
@@ -51,7 +57,15 @@
       const took = formatSeconds(i.savedLatencyMs);
       let detail = when ? "IRIS 5 recognized this clip on " + when : "IRIS 5 recognized this clip earlier";
       if (took) detail += " (it took " + took + " then)";
-      detail += ". This is that saved result. Nothing new was sent to Sign-Speak.";
+      // Only say "nothing was sent" when that is true.
+      if (i.savedSource === "sign_speak") {
+        detail += ". The clip was sent to Sign-Speak, which returned that earlier result instead of recognizing it again.";
+      } else if (i.liveAttempted) {
+        detail += ". This is that saved result. A real-time attempt was made first and did not finish, " +
+          "so some of this clip may have been sent to Sign-Speak just now.";
+      } else {
+        detail += ". This is that saved result. Nothing new was sent to Sign-Speak.";
+      }
       return { badge: MODE_LABELS.iris5_saved + model, cls: "badge-demo", detail };
     }
     if (i.mode === "iris5_live") {
@@ -157,6 +171,7 @@
     stream: null,
     take: null,
     rt: null,
+    rtRetryAt: 0, // no new live session before this time (set when one fails)
     abort: null,
     readinessTimer: null,
     progressTimer: null,
@@ -375,6 +390,8 @@
     let stream;
     try {
       // About 640x480, as Sign-Speak recommends: smaller video is recognized faster.
+      // The preview and the backup recording stay at the camera's 30 frames a second;
+      // the frame rate recognition runs at is set on the server (SIGNSEEK_REALTIME_FPS).
       stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
         audio: false,
@@ -404,8 +421,9 @@
     }
     startReadinessMonitor();
     setPhase("camera");
-    status("The camera is on and the preview is mirrored. Keep your face and both hands in view, then choose Start signing.");
-    if (caps.realtime && Realtime && track) rtBegin(track, stream);
+    status("The camera is on and the preview is mirrored. No video is sent until you record. " +
+      "Keep your face and both hands in view, then choose Start signing.");
+    if (caps.realtime && Realtime && track) openCameraSession(track);
     el.record.focus();
   }
 
@@ -417,10 +435,41 @@
     return data;
   }
 
-  /** Mint a client secret and open one call. rt.ready resolves to true or false; it never rejects. */
-  function rtBegin(track, stream) {
+  function rtMayOpen() { return performance.now() >= s.rtRetryAt; }
+  function noteRtFailure() { s.rtRetryAt = performance.now() + RT_RETRY_MS; }
+
+  /**
+   * Open a live session for the camera without sending the camera picture yet.
+   * The call gets a copy of the camera track that is switched off, so it carries black
+   * frames until a take is being recorded (see gateVideo). Getting the session admitted
+   * early is what makes the first take fast; the picture itself only leaves the device
+   * between "Recording" and "Stop".
+   */
+  function openCameraSession(track) {
+    if (!track || typeof track.clone !== "function") return null; // can't gate it: record a clip instead
+    let copy;
+    try { copy = track.clone(); } catch (_) { return null; }
+    copy.enabled = false;
+    let sendStream = s.stream;
+    if (typeof MediaStream === "function") {
+      try { sendStream = new MediaStream([copy]); } catch (_) { sendStream = s.stream; }
+    }
+    return rtBegin(copy, sendStream, copy);
+  }
+
+  /** Let the camera picture through to the live session, or switch it back to black frames. */
+  function gateVideo(rt, open) {
+    if (rt && rt.sendTrack) rt.sendTrack.enabled = Boolean(open);
+  }
+
+  /**
+   * Mint a client secret and open one call. rt.ready resolves to true or false; it never rejects.
+   * sendTrack is the gated camera copy this session owns (camera takes only).
+   */
+  function rtBegin(track, stream, sendTrack) {
     if (s.rt) rtEnd(s.rt);
-    const rt = { status: "connecting", session: null, error: null, model: null, idleTimer: null, ready: null };
+    const rt = { status: "connecting", session: null, error: null, model: null, idleTimer: null, ready: null,
+      sendTrack: sendTrack || null, connectStarted: false };
     rt.session = Realtime.createRealtimeSession({}, {
       admitTimeoutMs: 15000,
       onDelta: (d) => { if (s.rt === rt) showInterim(d.text, "Live text so far (may change)"); },
@@ -432,6 +481,8 @@
       onState: (state) => {
         if (state === "closed" && rt.status === "ready") {
           rt.status = "failed";
+          gateVideo(rt, false);
+          noteRtFailure();
           if (s.rt === rt) updateRtBadge();
         }
       },
@@ -442,6 +493,7 @@
         const creds = await mintSession();
         if (rt.status !== "connecting") return false;
         rt.model = creds.model || null;
+        rt.connectStarted = true; // from here on, video may reach Sign-Speak
         await rt.session.connect(creds, track, stream);
         if (rt.status !== "connecting") {
           rt.session.hangUp().catch(() => {});
@@ -455,6 +507,7 @@
         if (rt.status === "connecting") {
           rt.status = "failed";
           rt.error = err;
+          noteRtFailure();
         }
         return false;
       } finally {
@@ -470,6 +523,10 @@
     if (!rt) return;
     clearTimeout(rt.idleTimer);
     if (rt.status !== "failed") rt.status = "closed";
+    if (rt.sendTrack) {
+      rt.sendTrack.enabled = false;
+      try { rt.sendTrack.stop(); } catch (_) { /* already stopped */ }
+    }
     if (rt.session) rt.session.hangUp().catch(() => {});
     if (s.rt === rt) s.rt = null;
     updateRtBadge();
@@ -504,8 +561,12 @@
     let rt = null;
     const track = s.stream.getVideoTracks()[0];
     if (caps.realtime && Realtime && track) {
-      if (!s.rt) rtBegin(track, s.stream); // an idle session was closed to free the slot; open a new one
+      // Open a session if there is none (an idle one was closed to free the slot), or if the
+      // last one failed a while ago. Right after a failure, go straight to recording a clip.
+      if (!s.rt || (s.rt.status === "failed" && rtMayOpen())) openCameraSession(track);
       rt = s.rt;
+    }
+    if (rt) {
       clearTimeout(rt.idleTimer);
       if (rt.status === "connecting") status("Connecting to live recognition…");
       const ok = await rt.ready;
@@ -524,31 +585,43 @@
 
   function beginRecording(run, mode, rt) {
     const take = { run, mode, rt, chunks: [], discard: false, recorder: null, blob: Promise.resolve(null),
-      startedAt: performance.now(), rtStart: null, rtError: null };
+      dropRecording: () => {}, startedAt: performance.now(), rtStart: null, rtError: null };
+    let recorder = null;
     try {
-      take.recorder = new MediaRecorder(s.stream, { videoBitsPerSecond: 1500000 });
+      recorder = new MediaRecorder(s.stream, { videoBitsPerSecond: 1500000 });
     } catch (_) {
-      take.recorder = null;
+      recorder = null;
     }
-    if (!take.recorder && mode === "rest") {
+    if (recorder) {
+      // In real-time mode the recording is only a backup, used if the live call fails.
+      take.blob = new Promise((resolve) => {
+        take.dropRecording = () => { take.chunks = []; resolve(null); };
+        recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0 && !take.discard) take.chunks.push(e.data); };
+        recorder.onstop = () => {
+          resolve(take.discard ? null : new Blob(take.chunks, { type: recorder.mimeType || "video/webm" }));
+          take.chunks = [];
+        };
+        // A recorder that fails may never fire "stop"; don't let the take wait for it.
+        recorder.onerror = () => take.dropRecording();
+      });
+      try {
+        recorder.start();
+      } catch (_) {
+        take.dropRecording();
+        recorder = null;
+      }
+    }
+    take.recorder = recorder;
+    if (!recorder && mode === "rest") {
       setPhase("camera");
       status("This browser can't record video. Use a video clip instead.");
       return;
     }
-    if (take.recorder) {
-      // In real-time mode the recording is only a backup, used if the live call fails.
-      take.blob = new Promise((resolve) => {
-        take.recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0 && !take.discard) take.chunks.push(e.data); };
-        take.recorder.onstop = () => {
-          resolve(take.discard ? null : new Blob(take.chunks, { type: take.recorder.mimeType || "video/webm" }));
-          take.chunks = [];
-        };
-      });
-      take.recorder.start();
-    }
     if (mode === "realtime") {
+      gateVideo(rt, true); // recording starts: the camera picture now goes to the live session
       take.rtStart = rt.session.start().then(() => true, (err) => {
         take.rtError = err;
+        gateVideo(rt, false); // live recognition did not start, so stop sending the picture
         if (s.take === take && s.phase === "recording") {
           // Live recognition did not start; the recording will be sent when the user stops.
           setStage("Recording", "recording");
@@ -581,8 +654,10 @@
       el.preview.classList.add("mirrored");
       el.preview.play().catch(() => {});
       setPhase("camera");
+      // Get a session ready for the next take, unless one just failed: then wait for the
+      // user's next take instead of spending another session start straight away.
       const track = s.stream.getVideoTracks()[0];
-      if (caps.realtime && Realtime && track && !s.rt) rtBegin(track, s.stream);
+      if (caps.realtime && Realtime && track && !s.rt && rtMayOpen()) openCameraSession(track);
     } else {
       setPhase("idle");
     }
@@ -598,10 +673,12 @@
     setPhase("waiting");
     show(el.progress, false);
     setStage("");
-    if (take.recorder && take.recorder.state !== "inactive") take.recorder.stop();
+    if (durationMs < MIN_RECORD_MS) take.discard = true;
+    if (take.recorder && take.recorder.state !== "inactive") {
+      try { take.recorder.stop(); } catch (_) { take.dropRecording(); }
+    }
 
-    if (durationMs < MIN_RECORD_MS) {
-      take.discard = true;
+    if (take.discard) {
       if (take.rt) rtEnd(take.rt);
       backToReady("That was too short to recognize. Sign for at least a second, then stop.");
       return;
@@ -611,18 +688,25 @@
     let rtFailure = null;
     if (take.rt) {
       startWaitTicker((sec) => "Stopped. Waiting for the final text… " + sec + " s");
+      // Tell Sign-Speak the take is over, then stop sending the camera picture at once.
+      const session = take.rt.session;
+      const pending = session.state === "recognizing" ? session.stop() : null;
+      if (pending) pending.catch(() => {});
+      gateVideo(take.rt, false);
       try {
         const started = await take.rtStart;
         if (!started) throw take.rtError || new Error("not available");
-        result = await take.rt.session.stop();
+        result = await (pending || session.stop());
       } catch (err) {
         rtFailure = err;
+        noteRtFailure();
       }
       rtEnd(take.rt); // one call per take
       if (run !== s.runId) return;
     }
 
-    const blob = await take.blob;
+    // With a live result in hand the recording is only shown back to the user, so don't wait long for it.
+    const blob = await withTimeout(take.blob, result ? 1500 : RECORDER_WAIT_MS, null);
     if (run !== s.runId) return;
 
     if (result) {
@@ -642,6 +726,18 @@
     await submitClip(run, blob, "signed_query.webm", {
       source: "camera",
       prefix: rtFailure ? "Live recognition failed (" + failureReason(rtFailure) + "). Sending the recording instead. " : "",
+      liveAttempted: Boolean(take.rt),
+    });
+  }
+
+  /** Resolve with the promise's value, or with `fallback` if it takes longer than `ms`. */
+  function withTimeout(promise, ms, fallback) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(fallback), ms);
+      Promise.resolve(promise).then(
+        (value) => { clearTimeout(timer); resolve(value); },
+        () => { clearTimeout(timer); resolve(fallback); }
+      );
     });
   }
 
@@ -709,6 +805,7 @@
       info: {
         mode: data.mode, via: "rest", source: o.source, model: data.model, latencyMs: data.latency_ms,
         savedRecordedAt: data.saved_recorded_at, savedLatencyMs: data.saved_latency_ms,
+        savedSource: data.saved_source, liveAttempted: Boolean(o.liveAttempted),
       },
       clip: o.clip === undefined ? blob : o.clip,
     });
@@ -805,11 +902,20 @@
     await submitClip(run, file, file.name, { source: "clip" });
   }
 
-  function waitForEvent(target, name, ms) {
+  /** Wait for an event. Rejects on timeout, or at once if `failName` (for example "error") fires first. */
+  function waitForEvent(target, name, ms, failName) {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { target.removeEventListener(name, on); reject(new Error("timeout")); }, ms);
-      const on = () => { clearTimeout(timer); resolve(); };
-      target.addEventListener(name, on, { once: true });
+      const done = (fn, value) => {
+        clearTimeout(timer);
+        target.removeEventListener(name, on);
+        if (failName) target.removeEventListener(failName, onFail);
+        fn(value);
+      };
+      const on = () => done(resolve);
+      const onFail = () => done(reject, new Error(failName));
+      const timer = setTimeout(() => done(reject, new Error("timeout")), ms);
+      target.addEventListener(name, on);
+      if (failName) target.addEventListener(failName, onFail);
     });
   }
 
@@ -823,7 +929,8 @@
     setPhase("clip");
     showPreviewClip(file);
     try {
-      if (el.preview.readyState < 1) await waitForEvent(el.preview, "loadedmetadata", 5000);
+      // A file the browser can't read fires "error"; don't sit out the whole timeout for it.
+      if (el.preview.readyState < 1) await waitForEvent(el.preview, "loadedmetadata", 5000, "error");
     } catch (_) {
       if (run !== s.runId) return;
       backToReady("This browser can't play that clip. Try an .mp4 or .webm file.");
@@ -833,7 +940,19 @@
     const duration = el.preview.duration;
     if (clipTooLong(duration)) { backToReady(tooLongMessage(duration)); return; }
 
-    const sendRegular = (why) => submitClip(run, file, file.name, { source: "clip", prefix: why });
+    let rt = null;
+    // The regular request. It must not keep the "live" stage label, and the result banner
+    // must know if a live attempt already sent some of this clip.
+    const sendRegular = (why) => {
+      clearInterval(s.progressTimer);
+      el.preview.onended = null;
+      el.preview.onerror = null;
+      el.preview.pause();
+      show(el.progress, false);
+      show(el.interim, false);
+      setStage("Your clip", "");
+      return submitClip(run, file, file.name, { source: "clip", prefix: why, liveAttempted: Boolean(rt && rt.connectStarted) });
+    };
     let capture = null;
     try {
       capture = el.preview.captureStream ? el.preview.captureStream()
@@ -854,7 +973,7 @@
 
     setStage("Live recognition of a chosen clip", "live");
     status("Connecting to live recognition…");
-    const rt = rtBegin(track, capture);
+    rt = rtBegin(track, capture);
     const ok = await rt.ready;
     if (run !== s.runId) return;
     if (!ok || rt.status !== "ready") {
@@ -871,21 +990,39 @@
       if (run !== s.runId) return;
       showInterim("", "Live text so far (may change)");
       const total = isFinite(duration) ? Math.min(duration, MAX_CLIP_SEC) : MAX_CLIP_SEC;
-      const ended = new Promise((resolve) => {
-        el.preview.onended = () => resolve();
-        el.preview.onerror = () => resolve();
+      // The session is held open only while the clip is really playing: it ends when the
+      // clip ends, when playback fails or stops moving, or when the wall clock says it
+      // should have finished. A stuck video can't keep a live session open.
+      const playback = new Promise((resolve) => {
+        const t0 = performance.now();
+        let lastTime = -1;
+        let lastMoveAt = t0;
+        el.preview.onended = () => resolve("ended");
+        el.preview.onerror = () => resolve("failed");
         s.progressTimer = setInterval(() => {
-          setProgress(el.preview.currentTime || 0, total, true);
-          if ((el.preview.currentTime || 0) >= MAX_CLIP_SEC) resolve();
+          const t = el.preview.currentTime || 0;
+          const nowMs = performance.now();
+          setProgress(t, total, true);
+          if (t >= MAX_CLIP_SEC) { resolve("ended"); return; }
+          if (t !== lastTime) { lastTime = t; lastMoveAt = nowMs; }
+          if (nowMs - lastMoveAt >= CLIP_STALL_MS || nowMs - t0 >= (total + CLIP_GRACE_SEC) * 1000) resolve("stalled");
         }, 100);
       });
-      await el.preview.play();
       status("IRIS 5 is recognizing this clip live while it plays.");
-      await ended;
+      // play() can stay pending on a clip that never starts; the playback watch covers that.
+      await Promise.race([Promise.resolve(el.preview.play()), playback]);
+      const how = await playback;
       clearInterval(s.progressTimer);
       if (run !== s.runId) return;
+      el.preview.onended = null;
+      el.preview.onerror = null;
       el.preview.pause();
       show(el.progress, false);
+      if (how !== "ended") {
+        rtEnd(rt);
+        await sendRegular("The clip stopped playing before it finished, so live recognition was stopped. Sending the clip the regular way. ");
+        return;
+      }
       startWaitTicker((sec) => "The clip ended. Waiting for the final text… " + sec + " s");
       const result = await rt.session.stop();
       rtEnd(rt);
@@ -899,8 +1036,7 @@
       clearInterval(s.progressTimer);
       if (run !== s.runId) return;
       rtEnd(rt);
-      show(el.progress, false);
-      show(el.interim, false);
+      noteRtFailure();
       await sendRegular("Live recognition failed (" + failureReason(err) + "). Sending the clip the regular way. ");
     }
   }
@@ -976,11 +1112,13 @@
     const wasExample = s.phase === "example";
     const alreadySent = s.phase === "waiting" && Boolean(s.abort);
     const wasLive = Boolean((s.take && s.take.rt) || (s.phase === "clip" && s.rt));
+    const beforeRecording = s.phase === "preparing"; // connecting or counting down: the camera picture is still held back
     s.runId += 1;
     hideTransient();
     if (s.take) {
       s.take.discard = true; // the recording is dropped, never uploaded
       s.take.chunks = [];
+      s.take.dropRecording();
       const rec = s.take.recorder;
       if (rec && rec.state !== "inactive") { try { rec.stop(); } catch (_) { /* already stopped */ } }
       s.take = null;
@@ -999,6 +1137,7 @@
       if (wasExample) status("Example closed.");
       else if (alreadySent) status("Canceled. The clip had already been sent for recognition; its result was thrown away.");
       else if (wasLive) status("Canceled. Live recognition was stopped and nothing was searched.");
+      else if (beforeRecording) status("Canceled before recording started. No video was sent.");
       else status("Canceled. The recording was thrown away and nothing was sent.");
     }
     return wasBusy;
@@ -1042,6 +1181,7 @@
   });
   window.addEventListener("pagehide", () => {
     if (s.rt && s.rt.session) s.rt.session.hangUp({ keepalive: true }).catch(() => {});
+    if (s.rt && s.rt.sendTrack) { try { s.rt.sendTrack.stop(); } catch (_) { /* already stopped */ } }
     if (s.stream) s.stream.getTracks().forEach((t) => t.stop());
   });
 

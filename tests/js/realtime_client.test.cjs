@@ -444,10 +444,139 @@ test("hang up while the offer is in flight does not continue the call", async ()
   const outcome = assert.rejects(p, { code: "hung_up" });
   for (let i = 0; i < 4; i++) await h.tick();
   await h.session.hangUp();
+  await outcome; // connect() ends at once; it does not wait for the offer to answer
+  assert.equal(h.requests.filter((r) => r.method === "DELETE").length, 0); // no call URL is known yet
   release();
-  await outcome;
+  for (let i = 0; i < 4; i++) await h.tick();
   assert.equal(h.pc.remoteDescription, null);
   assert.equal(h.pc.closed, true);
+  // Sign-Speak created the call anyway: it is ended, so it does not hold a live session slot.
+  const [del] = h.requests.filter((r) => r.method === "DELETE");
+  assert.equal(del.url, "https://api.sign-speak.com/v1/realtime/calls/call_9");
+  assert.equal(del.headers.Authorization, "Bearer " + SECRET);
+  assert.equal(h.pendingTimers(), 0);
+});
+
+// ------------------------------------------------------------------ stalled requests
+const never = () => new Promise(() => {});
+const created = (location = "/v1/realtime/calls/call_123", text = async () => "v=0 fake-answer") =>
+  ({ status: 201, headers: { get: (name) => (name.toLowerCase() === "location" ? location : null) }, text, json: async () => ({}) });
+const noContent = () => ({ status: 204, headers: { get: () => null }, text: async () => "", json: async () => ({}) });
+
+test("an offer that never answers is cut off by the admission timeout, then aborted", async () => {
+  const h = makeHarness({
+    options: { admitTimeoutMs: 8000, cleanupTimeoutMs: 3000 },
+    fetch: (url, init) => (init.method === "POST" ? never() : Promise.resolve(noContent())),
+  });
+  await h.open();
+  const p = h.connecting;
+  assert.equal(h.session.state, "connecting");
+  h.advance(7999);
+  for (let i = 0; i < 3; i++) await h.tick();
+  assert.equal(h.session.state, "connecting");
+  h.advance(1);
+  await assert.rejects(p, { code: "admit_timeout", stage: "admission" }); // the caller can now fall back
+  assert.equal(h.session.state, "closed");
+  assert.equal(h.pc.closed, true);
+  const post = h.requests.find((r) => r.method === "POST");
+  assert.equal(post.init.signal.aborted, false); // a late answer is still watched for a short while
+  h.advance(3000);
+  assert.equal(post.init.signal.aborted, true);
+  assert.equal(h.pendingTimers(), 0);
+});
+
+test("a call created after the timeout is ended, so it does not hold a session slot", async () => {
+  let release;
+  const h = makeHarness({
+    options: { admitTimeoutMs: 5000 },
+    fetch: (url, init) => (init.method === "POST"
+      ? new Promise((resolve) => { release = () => resolve(created("/v1/realtime/calls/call_late")); })
+      : Promise.resolve(noContent())),
+  });
+  await h.open();
+  h.advance(5000);
+  await assert.rejects(h.connecting, { code: "admit_timeout" });
+  assert.equal(h.requests.filter((r) => r.method === "DELETE").length, 0);
+  release();
+  for (let i = 0; i < 4; i++) await h.tick();
+  const [del] = h.requests.filter((r) => r.method === "DELETE");
+  assert.equal(del.url, "https://api.sign-speak.com/v1/realtime/calls/call_late");
+  assert.equal(h.pc.remoteDescription, null);
+  assert.equal(h.pendingTimers(), 0);
+});
+
+test("an answer body that never arrives is cut off too, and the call is ended", async () => {
+  const h = makeHarness({ options: { admitTimeoutMs: 6000 }, callResponse: () => created("/v1/realtime/calls/call_123", never) });
+  await h.open();
+  h.advance(6000);
+  await assert.rejects(h.connecting, { code: "admit_timeout" });
+  assert.equal(h.pc.remoteDescription, null);
+  assert.equal(h.requests.filter((r) => r.method === "DELETE").length, 1);
+  assert.equal(h.session.state, "closed");
+});
+
+test("a hang-up DELETE that never answers does not hold up the caller", async () => {
+  const h = makeHarness({
+    options: { admitTimeoutMs: 8000, cleanupTimeoutMs: 3000 },
+    fetch: (url, init) => (init.method === "DELETE" ? never() : Promise.resolve(init.method === "POST" ? created() : noContent())),
+  });
+  await h.open();
+  h.advance(8000);
+  await assert.rejects(h.connecting, { code: "admit_timeout" }); // not held up by the stalled DELETE
+  const del = h.requests.find((r) => r.method === "DELETE");
+  assert.equal(del.init.signal.aborted, false);
+  h.advance(3000);
+  assert.equal(del.init.signal.aborted, true);
+  assert.equal(h.pendingTimers(), 0);
+
+  // An explicit hangUp() waits for the DELETE, but only for the cleanup window.
+  const b = await makeHarness({
+    options: { cleanupTimeoutMs: 3000 },
+    fetch: (url, init) => (init.method === "DELETE" ? never() : Promise.resolve(init.method === "POST" ? created() : noContent())),
+  }).connected();
+  let done = false;
+  const hung = b.session.hangUp().then(() => { done = true; });
+  for (let i = 0; i < 3; i++) await b.tick();
+  assert.equal(done, false);
+  assert.equal(b.session.state, "closed"); // closed locally straight away
+  b.advance(3000);
+  await hung;
+  assert.equal(b.pendingTimers(), 0);
+});
+
+// ------------------------------------------------------------------ where the client secret may go
+test("the client secret is never sent to a call URL outside the Sign-Speak API", async () => {
+  for (const location of ["https://evil.example/v1/realtime/calls/call_1", "//evil.example/call_1", "http://api.sign-speak.com/v1/realtime/calls/call_1"]) {
+    const h = makeHarness({ callResponse: () => created(location) });
+    await h.open();
+    h.pc.onicecandidate({ candidate: { candidate: "candidate:1 1 udp 1 192.0.2.1 5 typ host", sdpMid: "1" } });
+    await h.admit();
+    await h.connecting; // the call itself still works
+    await h.session.hangUp();
+    for (let i = 0; i < 3; i++) await h.tick();
+    assert.deepEqual(h.requests.map((r) => r.method), ["POST"], location); // no PATCH or DELETE anywhere
+    assert.ok(h.requests.every((r) => r.url === CALLS_URL));
+    assert.equal(h.pc.closed, true); // closing the peer connection ends the session
+  }
+});
+
+test("trustedCallUrl accepts the API's own origin and sibling Sign-Speak hosts only", () => {
+  const ok = Realtime.trustedCallUrl;
+  assert.equal(ok("/v1/realtime/calls/call_1", CALLS_URL), "https://api.sign-speak.com/v1/realtime/calls/call_1");
+  assert.equal(ok("https://api.sign-speak.com/v1/realtime/calls/call_1", CALLS_URL), "https://api.sign-speak.com/v1/realtime/calls/call_1");
+  assert.equal(ok("https://rt-7.sign-speak.com/v1/realtime/calls/call_1", CALLS_URL), "https://rt-7.sign-speak.com/v1/realtime/calls/call_1");
+  for (const bad of [
+    null, "", "https://evil.example/call_1", "https://sign-speak.com.evil.example/call_1", "https://evilsign-speak.com/call_1",
+    "http://rt-7.sign-speak.com/call_1", "https://user:pw@api.sign-speak.com/call_1", "javascript:alert(1)", "https://sign-speak.com/call_1",
+  ]) {
+    assert.equal(ok(bad, CALLS_URL), null, String(bad));
+  }
+  // A local or two-label API host only trusts itself.
+  assert.equal(ok("/calls/1", "http://localhost:9000/v1/realtime/calls"), "http://localhost:9000/calls/1");
+  assert.equal(ok("http://other:9000/calls/1", "http://localhost:9000/v1/realtime/calls"), null);
+  assert.equal(ok("https://b.example.com/calls/1", "https://example.com/v1/realtime/calls"), null);
+  assert.equal(ok("https://10.0.0.9/calls/1", "https://10.0.0.8/v1/realtime/calls"), null);
+  assert.equal(ok("/calls/1", "not a url"), null);
 });
 
 test("the module never writes to the console", async () => {

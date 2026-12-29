@@ -88,6 +88,10 @@ class SignQueryResponse(BaseModel):
     # Only for "iris5_saved": when the result was recorded and how long it took then, if known.
     saved_recorded_at: str | None = None
     saved_latency_ms: float | None = None
+    # Only for "iris5_saved": who replayed it. "local" = this server's saved results, nothing
+    # was sent. "sign_speak" = the clip was sent, and Sign-Speak returned the job an earlier
+    # identical request created instead of running a new one.
+    saved_source: Literal["local", "sign_speak"] | None = None
     example_id: str | None = None
 
 

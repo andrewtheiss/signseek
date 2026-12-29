@@ -11,10 +11,14 @@ Safety rules kept here:
 * The secret key never leaves the server. The client secret is returned to
   the page once and is never written to telemetry or logs.
 * Minting is rate-limited, and only same-origin page requests are accepted.
+* Upstream error text is never passed to the browser, and is redacted before
+  it is written to telemetry, in case Sign-Speak echoes a credential.
 * The whole feature is off unless ``SIGNSEEK_REALTIME`` is set.
 """
 from __future__ import annotations
 
+import math
+import re
 import threading
 import time
 from collections import deque
@@ -28,7 +32,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from .config import Settings
-from .iris_client import SignSpeakError, SignSpeakIrisClient
+from .iris_client import SignSpeakError, SignSpeakIrisClient, redact_secrets
 from .models import RealtimeSessionResponse, TelemetryEntry
 
 # Models allowed in a real-time session (Sign-Speak "Choosing a recognition model").
@@ -44,6 +48,38 @@ MINT_TIMEOUT_SEC = 10.0
 # cross-site form post, so other websites cannot trigger minting.
 REQUEST_HEADER = "x-signseek-request"
 
+RATE_LIMIT_DETAIL = "Too many real-time sessions were started. Wait a moment, or record a clip instead."
+# What the browser is told for each upstream error code. Upstream message text is never
+# forwarded: it is outside this app's control and could echo a credential.
+SAFE_UPSTREAM_DETAILS: dict[str, str] = {
+    "insufficient_credits": "The Sign-Speak account is out of credit.",
+    "account_suspended": "The Sign-Speak account is suspended.",
+    "quota_exceeded": "The Sign-Speak usage limit was reached.",
+    "rate_limited": "Sign-Speak is receiving too many requests. Wait a moment.",
+    "too_many_waiting": "Too many real-time sessions are already waiting. Wait a moment.",
+    "realtime_disabled": "Real-time sessions are turned off for this server's Sign-Speak key.",
+    "invalid_api_key": "This server's Sign-Speak key was not accepted.",
+    "wrong_key_type": "This server's Sign-Speak key is the wrong type of key.",
+    "beta_required": "This server asked for a Sign-Speak preview feature it has no access to.",
+}
+_CODE_RE = re.compile(r"[a-z0-9_.\-]{1,64}")
+
+
+def _safe_code(code: Any, status_code: int) -> str:
+    """An upstream error code that is safe to show: a short identifier, or the HTTP status."""
+    if isinstance(code, str) and _CODE_RE.fullmatch(code) and not code.startswith("s8k_"):
+        return code
+    return f"http_{status_code}"
+
+
+class MintRateLimited(SignSpeakError):
+    """This server's own limit on new real-time sessions was reached."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__("Too many real-time sessions were started. Wait a moment.", status_code=429,
+                         code="signseek_rate_limited")
+        self.retry_after = retry_after
+
 
 class RealtimeConfigError(ValueError):
     """The real-time settings name something outside the allow-list."""
@@ -53,7 +89,7 @@ class RealtimeConfigError(ValueError):
 class RealtimeConfig:
     model: str = "iris.5.glance"
     interim_model: str | None = "iris.5.glimpse"
-    fps: int = 30
+    fps: int = 15  # stop-to-final was 1.1 to 2.1 s at 15 and 1.5 to 5.4 s at 30 in live tests (Dec 29)
     interim_hz: int = 3
 
     def session(self) -> dict[str, Any]:
@@ -149,6 +185,8 @@ class RealtimeMinter:
             SlidingWindowLimiter(per_minute, 60.0, clock),
             SlidingWindowLimiter(per_hour, 3600.0, clock),
         ]
+        # One lock over both windows, so "is there room?" and "take a slot" are a single step.
+        self._reserve_lock = threading.Lock()
 
     @property
     def is_configured(self) -> bool:
@@ -160,6 +198,20 @@ class RealtimeMinter:
 
     def retry_after(self) -> float:
         return max(limiter.retry_after() for limiter in self._limiters)
+
+    def reserve(self) -> float:
+        """Take one slot in every window, or none. Returns 0 on success, else seconds to wait.
+
+        Checking and recording happen under one lock, so requests arriving together
+        cannot all see a free slot. The lock is released before any network call.
+        """
+        with self._reserve_lock:
+            wait = self.retry_after()
+            if wait > 0:
+                return wait
+            for limiter in self._limiters:
+                limiter.record()
+            return 0.0
 
     def _record(self, *, status: str, status_code: int | None, error_code: str | None, latency_ms: float,
                 error: str | None = None) -> None:
@@ -185,12 +237,9 @@ class RealtimeMinter:
         """Mint a client secret. Raises SignSpeakError; counts every attempt against the limit."""
         if not self._api_key:
             raise SignSpeakError("SIGN_SPEAK_API_KEY is not configured.", status_code=503, code="missing_api_key")
-        wait = self.retry_after()
+        wait = self.reserve()
         if wait > 0:
-            raise SignSpeakError("Too many real-time sessions were started. Wait a moment.", status_code=429,
-                                 code="signseek_rate_limited")
-        for limiter in self._limiters:
-            limiter.record()
+            raise MintRateLimited(wait)
 
         started = time.monotonic()
         body = {"expires_after_seconds": SECRET_TTL_SEC, "session": self.config.session()}
@@ -214,10 +263,15 @@ class RealtimeMinter:
 
         elapsed = round((time.monotonic() - started) * 1000.0, 2)
         if resp.status_code >= 400:
-            code, message = SignSpeakIrisClient._parse_error(resp)
-            self._record(status="error", status_code=resp.status_code, error_code=code, latency_ms=elapsed, error=message)
+            raw_code, message = SignSpeakIrisClient._parse_error(resp)
+            code = _safe_code(raw_code, resp.status_code)
+            # Telemetry keeps the upstream text for debugging, with credentials masked.
+            self._record(status="error", status_code=resp.status_code, error_code=code, latency_ms=elapsed,
+                         error=redact_secrets(message, self._api_key)[:400])
+            # The message raised here is shown to the browser: fixed wording only.
+            detail = SAFE_UPSTREAM_DETAILS.get(code, "Sign-Speak returned an error.")
             raise SignSpeakError(
-                f"Sign-Speak could not start a real-time session ({code or resp.status_code}): {message}",
+                f"Sign-Speak could not start a real-time session ({code}). {detail}",
                 status_code=resp.status_code,
                 code=code,
             )
@@ -247,12 +301,16 @@ class RealtimeMinter:
 
 
 def _same_origin(request: Request) -> bool:
-    """True when the request has no Origin, or its Origin is this server."""
+    """True when the request has no Origin, or its Origin is this server (http or https)."""
     origin = request.headers.get("origin")
     if not origin:
         return True
-    host = request.headers.get("host", "")
-    return urlsplit(origin).netloc.lower() == host.lower()
+    host = request.headers.get("host", "").strip().lower()
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    return bool(host) and parsed.scheme in {"http", "https"} and parsed.netloc.lower() == host
 
 
 def build_minter(cfg: Settings) -> RealtimeMinter | None:
@@ -291,15 +349,14 @@ def build_router(get_minter: Callable[[], RealtimeMinter | None]) -> APIRouter:
             raise HTTPException(status_code=403, detail="Real-time sessions can only be started from the SignSeek page.")
         if not minter.is_configured:
             raise HTTPException(status_code=503, detail="Real-time signed search needs a Sign-Speak API key on this server.")
-        wait = minter.retry_after()
-        if wait > 0:
+        try:
+            minted = minter.mint()  # checks and takes a rate-limit slot in one step
+        except MintRateLimited as exc:
             raise HTTPException(
                 status_code=429,
-                detail="Too many real-time sessions were started. Wait a moment, or record a clip instead.",
-                headers={"Retry-After": str(max(1, int(wait + 0.999)))},
-            )
-        try:
-            minted = minter.mint()
+                detail=RATE_LIMIT_DETAIL,
+                headers={"Retry-After": str(max(1, math.ceil(exc.retry_after)))},
+            ) from exc
         except SignSpeakError as exc:
             status = exc.status_code if exc.status_code and 400 <= exc.status_code < 600 else 502
             # Upstream auth problems are this server's configuration, not the visitor's fault.

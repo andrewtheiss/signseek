@@ -4,7 +4,10 @@ A signed query is answered in exactly one of three ways:
 
 * ``iris5_live``  - IRIS 5 ran a new job for this request.
 * ``iris5_saved`` - an earlier IRIS 5 result for the same clip was replayed.
-  Nothing is sent to Sign-Speak and nothing is billed.
+  Usually from this server's saved results (``saved_source="local"``): nothing
+  is sent to Sign-Speak. If the clip was sent and Sign-Speak itself answered
+  with the job an earlier identical request created
+  (``saved_source="sign_speak"``), that is also a replay, never "live".
 * refused        - no API key and no saved result. The caller gets a clear
   error. A made-up query is never returned.
 
@@ -38,6 +41,10 @@ NO_KEY_DETAIL = (
     "and this clip has no saved result. Try the signed example or type your search."
 )
 SAVED_NOTE = "Saved IRIS 5 result. Nothing new was sent to Sign-Speak for this search."
+PROVIDER_REPLAY_NOTE = (
+    "Saved IRIS 5 result. The clip was sent to Sign-Speak, which returned the result of an "
+    "earlier request for the same clip instead of recognizing it again."
+)
 
 # Uploaded query clips larger than this on their long side are downscaled before
 # a live request. Sign-Speak's FAQ recommends about 640x480 for speed.
@@ -96,6 +103,8 @@ class SavedResult:
     recorded_at: str | None
     original_latency_ms: float | None = None
     example_id: str | None = None
+    # "local": replayed from this server's saved results. "sign_speak": Sign-Speak replayed it.
+    source: str = "local"
 
 
 def sha256_file(path: Path) -> str:
@@ -175,7 +184,9 @@ def _saved_from_example(example: SavedExample) -> SavedResult:
     )
 
 
-def _saved_from_cache(res: IrisTranslationResult, examples: list[SavedExample]) -> SavedResult:
+def _saved_from_cache(
+    res: IrisTranslationResult, examples: list[SavedExample], *, source: str = "local"
+) -> SavedResult:
     known = next((e for e in examples if e.job.get("id") == res.job_id), None)
     return SavedResult(
         text=res.text,
@@ -185,6 +196,7 @@ def _saved_from_cache(res: IrisTranslationResult, examples: list[SavedExample]) 
         recorded_at=_recorded_at(res.raw_response or {}, known.recorded_date if known else None),
         original_latency_ms=known.original_latency_ms if known else None,
         example_id=known.id if known else None,
+        source=source,
     )
 
 
@@ -273,9 +285,10 @@ def _saved_response(
         iris_job_id=saved.job_id,
         latency_ms=round((time.monotonic() - started) * 1000.0, 2),
         search=search_res,
-        note=SAVED_NOTE,
+        note=PROVIDER_REPLAY_NOTE if saved.source == "sign_speak" else SAVED_NOTE,
         saved_recorded_at=saved.recorded_at,
         saved_latency_ms=saved.original_latency_ms,
+        saved_source="sign_speak" if saved.source == "sign_speak" else "local",
         example_id=saved.example_id,
     )
 
@@ -301,9 +314,9 @@ def run_signed_query(
     saved = find_saved_result(clip_path, iris, model, examples)
     if saved is not None:
         return _saved_response(saved, store=store, video_id=video_id, started=started)
-    if not iris.is_configured:
-        raise HTTPException(status_code=503, detail=NO_KEY_DETAIL)
 
+    # A large clip is recognized, and saved, as its downscaled copy. Look that copy up
+    # before refusing, so its saved result still works without an API key.
     send_path = prepare_query_clip(clip_path, enabled=downscale)
     try:
         if send_path != clip_path:
@@ -312,6 +325,8 @@ def run_signed_query(
                 return _saved_response(
                     _saved_from_cache(cached_small, examples), store=store, video_id=video_id, started=started
                 )
+        if not iris.is_configured:
+            raise HTTPException(status_code=503, detail=NO_KEY_DETAIL)
         res = iris.translate_video_file(send_path, model=model, hint=QUERY_HINT, response_format="json")
     finally:
         if send_path != clip_path:
@@ -320,6 +335,12 @@ def run_signed_query(
     if res.cached:
         # The client's own cache answered. That is a replay, not a new job.
         return _saved_response(_saved_from_cache(res, examples), store=store, video_id=video_id, started=started)
+    if getattr(res, "replayed", False):
+        # Sign-Speak answered with the job an earlier identical request created (the request
+        # key is derived from the clip). No new recognition ran, so this is not "live".
+        return _saved_response(
+            _saved_from_cache(res, examples, source="sign_speak"), store=store, video_id=video_id, started=started
+        )
 
     search_res = search_library(store.load_all(), res.text, video_id=video_id)
     return SignQueryResponse(

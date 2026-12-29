@@ -25,6 +25,7 @@
     admitTimeoutMs: 20000, // offer sent -> session.admitted ("a few seconds even when nothing is waiting")
     startAckTimeoutMs: 5000, // slr.start -> slr.started
     finalTimeoutMs: 20000, // slr.stop -> slr.transcript.done
+    cleanupTimeoutMs: 4000, // longest a hang-up DELETE (or an abandoned offer) may stay open
   };
 
   class RealtimeError extends Error {
@@ -68,6 +69,31 @@
     return "evt_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 12);
   }
 
+  /**
+   * Resolve the call URL from the Location header, and only trust it if it stays with
+   * the API that issued the call: the same origin as the calls URL, or an https host
+   * under the same parent domain (a call may live on another Sign-Speak host).
+   * The client secret is sent to this URL, so anything else is refused (returns null).
+   */
+  function trustedCallUrl(location, callsUrl) {
+    if (!location || typeof location !== "string") return null;
+    let base;
+    let url;
+    try {
+      base = new URL(callsUrl);
+      url = new URL(location, base);
+    } catch (_) {
+      return null;
+    }
+    if (url.username || url.password) return null;
+    if (url.origin === base.origin) return url.href;
+    if (url.protocol !== "https:" || base.protocol !== "https:") return null;
+    const labels = base.hostname.split(".");
+    if (labels.length < 3 || /^[\d.]+$/.test(base.hostname)) return null;
+    const parent = "." + labels.slice(1).join(".");
+    return url.hostname.endsWith(parent) ? url.href : null;
+  }
+
   function errorFromEvent(evt, stage) {
     const body = (evt && evt.error) || {};
     const code = body.code || evt.code || "error";
@@ -78,7 +104,7 @@
   /**
    * Create one real-time session. One session is one WebRTC call and one client secret.
    *
-   * deps: { RTCPeerConnection, fetch, now, setTimeout, clearTimeout, randomId }
+   * deps: { RTCPeerConnection, fetch, now, setTimeout, clearTimeout, randomId, AbortController }
    * options: timeouts (see DEFAULTS) and callbacks:
    *   onState(state), onWaiting(queuePosition), onDelta({text, itemId, segments}),
    *   onUsage(inputSeconds), onError(RealtimeError)  // errors not tied to a pending call
@@ -92,6 +118,7 @@
     const setT = d.setTimeout || ((fn, ms) => setTimeout(fn, ms));
     const clearT = d.clearTimeout || ((id) => clearTimeout(id));
     const randomId = d.randomId || defaultRandomId;
+    const Abort = d.AbortController || g.AbortController || null;
     const opts = Object.assign({}, DEFAULTS, options || {});
 
     let state = "idle"; // idle | connecting | waiting | ready | recognizing | finalizing | closed
@@ -109,6 +136,7 @@
     let final = null; // { resolve, reject, timer, eventId, sentAt }
     let startedAt = null;
     let lastDelta = "";
+    let offerAbort = null; // aborts the offer request if it is abandoned and never answers
 
     function setState(next) {
       if (state === next) return;
@@ -293,6 +321,20 @@
       clientSecret = creds.client_secret;
       setState("connecting");
 
+      // The admission clock covers the whole sequence: the offer, the answer and the wait
+      // for session.admitted. `failed` rejects as soon as that clock runs out, the session
+      // ends, or hangUp() is called, so a request that never answers cannot hold connect() open.
+      const admitted = waitFor(
+        (slot, expired) => { if (slot) admit = slot; else if (admit === expired) admit = null; },
+        opts.admitTimeoutMs,
+        () => new RealtimeError("Live recognition did not become ready in time.", { code: "admit_timeout", stage: "admission" })
+      );
+      const failed = new Promise((_, reject) => { admitted.catch(reject); });
+      failed.catch(() => {}); // only ever observed through guard()
+      const guard = (promise) => Promise.race([promise, failed]);
+      const canceled = () => new RealtimeError("Canceled.", { code: "hung_up", stage: "connect" });
+      let offer = null;
+
       try {
         pc = new PeerConnection({ iceServers: creds.ice_servers || [] });
         channel = pc.createDataChannel(EVENTS_CHANNEL);
@@ -320,38 +362,45 @@
           pendingCandidates.push(e.candidate || null); // null means gathering is done
           trickle();
         };
-        await pc.setLocalDescription(await pc.createOffer());
+        await guard(Promise.resolve(pc.createOffer()).then((desc) => pc.setLocalDescription(desc)));
+        if (state === "closed") throw canceled();
 
-        // Start the admission clock before the offer so a stalled request can't hang forever.
-        const admitted = waitFor(
-          (slot, expired) => { if (slot) admit = slot; else if (admit === expired) admit = null; },
-          opts.admitTimeoutMs,
-          () => new RealtimeError("Live recognition did not become ready in time.", { code: "admit_timeout", stage: "admission" })
-        );
-        admitted.catch(() => {}); // handled by the await below; avoids an unhandled rejection if we throw first
-
-        const res = await doFetch(creds.calls_url, {
+        offerAbort = Abort ? new Abort() : null;
+        const offerInit = {
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/sdp" }),
           body: pc.localDescription.sdp,
-        });
-        if (state === "closed") throw new RealtimeError("Canceled.", { code: "hung_up", stage: "connect" });
+        };
+        if (offerAbort) offerInit.signal = offerAbort.signal;
+        offer = Promise.resolve().then(() => doFetch(creds.calls_url, offerInit));
+        offer.catch(() => {}); // observed through guard(); also watched by reapLateCall()
+
+        const res = await guard(offer);
         if (res.status !== 201) {
+          offer = null; // no call was created
           let code = "http_" + res.status;
           let message = "Sign-Speak did not accept the call.";
           try {
-            const body = await res.json();
+            const body = await guard(Promise.resolve(res.json()));
             const errObj = (body && body.error) || body || {};
             code = errObj.code || code;
             message = errObj.message || message;
-          } catch (_) { /* not JSON */ }
+          } catch (_) { /* not JSON, or we stopped waiting */ }
+          if (state === "closed") throw canceled();
           throw new RealtimeError(message + " (" + code + ")", { code, stage: "call" });
         }
-        const location = res.headers && res.headers.get ? res.headers.get("Location") : null;
-        callUrl = location ? new URL(location, creds.calls_url).href : null;
-        const answer = await res.text();
-        if (state === "closed") throw new RealtimeError("Canceled.", { code: "hung_up", stage: "connect" });
-        await pc.setRemoteDescription({ type: "answer", sdp: answer });
+        offer = null; // answered; from here the call URL is what needs cleaning up
+        const url = trustedCallUrl(res.headers && res.headers.get ? res.headers.get("Location") : null, creds.calls_url);
+        if (state === "closed") {
+          // hangUp() ran while the offer was in flight, but the call was created anyway. End it.
+          if (url) deleteCall(url);
+          throw canceled();
+        }
+        callUrl = url;
+        const answer = await guard(Promise.resolve(res.text()));
+        if (state === "closed") throw canceled();
+        await guard(Promise.resolve(pc.setRemoteDescription({ type: "answer", sdp: answer })));
+        if (state === "closed") throw canceled();
         trickle();
 
         return await admitted;
@@ -359,9 +408,49 @@
         const wrapped = err instanceof RealtimeError
           ? err
           : new RealtimeError("Could not open the real-time call.", { code: "connect_failed", stage: "connect" });
-        await hangUp();
+        if (offer) reapLateCall(offer, creds.calls_url);
+        hangUp().catch(() => {}); // closes locally at once; the DELETE is not waited for
         throw wrapped;
       }
+    }
+
+    /**
+     * The offer was abandoned (timeout or hang-up) before it answered. If Sign-Speak still
+     * creates the call, end it so it does not hold one of the account's live session slots.
+     * After the cleanup window the request itself is aborted.
+     */
+    function reapLateCall(offer, callsUrl) {
+      const ctl = offerAbort;
+      const timer = setT(() => { if (ctl) { try { ctl.abort(); } catch (_) { /* already settled */ } } }, opts.cleanupTimeoutMs);
+      offer.then((res) => {
+        clearT(timer);
+        if (!res || res.status !== 201) return;
+        const url = trustedCallUrl(res.headers && res.headers.get ? res.headers.get("Location") : null, callsUrl);
+        if (url) deleteCall(url);
+      }, () => { clearT(timer); });
+    }
+
+    /** Best-effort DELETE on a call URL. Never rejects, and never stays open past the cleanup window. */
+    function deleteCall(url, fetchOptions) {
+      return new Promise((resolve) => {
+        const ctl = Abort ? new Abort() : null;
+        let timer = setT(() => {
+          timer = null;
+          if (ctl) { try { ctl.abort(); } catch (_) { /* already settled */ } }
+          resolve();
+        }, opts.cleanupTimeoutMs);
+        const finish = () => {
+          if (timer !== null) { clearT(timer); timer = null; }
+          resolve();
+        };
+        const init = Object.assign({ method: "DELETE", headers: authHeaders() }, fetchOptions || {});
+        if (ctl) init.signal = ctl.signal;
+        // Sent synchronously so it still goes out from a pagehide handler. Closing the peer
+        // connection ends the session too, so a failed DELETE is not an error.
+        let sent;
+        try { sent = Promise.resolve(doFetch(url, init)); } catch (_) { sent = Promise.resolve(); }
+        sent.then(finish, finish);
+      });
     }
 
     /** Tell Sign-Speak the user started signing. Resolves on slr.started. */
@@ -422,11 +511,7 @@
       const url = callUrl;
       callUrl = null;
       closeLocal();
-      if (url && doFetch) {
-        try {
-          await doFetch(url, Object.assign({ method: "DELETE", headers: authHeaders() }, fetchOptions || {}));
-        } catch (_) { /* closing the peer connection ends the session too */ }
-      }
+      if (url && doFetch) await deleteCall(url, fetchOptions);
     }
 
     return {
@@ -442,5 +527,5 @@
     };
   }
 
-  return { createRealtimeSession, buildTrickleFragment, RealtimeError, EVENTS_CHANNEL, DEFAULTS };
+  return { createRealtimeSession, buildTrickleFragment, trustedCallUrl, RealtimeError, EVENTS_CHANNEL, DEFAULTS };
 });

@@ -30,7 +30,7 @@ class Settings:
     realtime_enabled: bool = False
     realtime_model: str = "iris.5.glance"
     realtime_interim_model: str | None = "iris.5.glimpse"
-    realtime_fps: int = 30
+    realtime_fps: int = 15
     realtime_interim_hz: int = 3
     realtime_mints_per_minute: int = 6
     realtime_mints_per_hour: int = 40
@@ -76,7 +76,7 @@ def load_settings(base_dir: Path | None = None) -> Settings:
         realtime_enabled=_env_flag("SIGNSEEK_REALTIME", False),
         realtime_model=os.getenv("SIGNSEEK_REALTIME_MODEL", "iris.5.glance").strip(),
         realtime_interim_model=(os.getenv("SIGNSEEK_REALTIME_INTERIM_MODEL", "iris.5.glimpse").strip() or None),
-        realtime_fps=int(os.getenv("SIGNSEEK_REALTIME_FPS", "30")),
+        realtime_fps=int(os.getenv("SIGNSEEK_REALTIME_FPS", "15")),
         realtime_interim_hz=int(os.getenv("SIGNSEEK_REALTIME_INTERIM_HZ", "3")),
         realtime_mints_per_minute=int(os.getenv("SIGNSEEK_REALTIME_MINTS_PER_MINUTE", "6")),
         realtime_mints_per_hour=int(os.getenv("SIGNSEEK_REALTIME_MINTS_PER_HOUR", "40")),

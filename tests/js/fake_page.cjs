@@ -57,11 +57,16 @@ function makeElement(tag, page) {
     Object.assign(el, {
       srcObject: null, _src: "", readyState: 0, duration: NaN, currentTime: 0, videoWidth: 0, videoHeight: 0,
       loop: false, muted: false, paused: true, onended: null, onerror: null, onloadedmetadata: null, plays: 0,
-      play: () => { el.paused = false; el.plays += 1; return page.playFails ? Promise.reject(new Error("play failed")) : Promise.resolve(); },
+      play: () => {
+        el.paused = false; el.plays += 1;
+        if (page.playHangs) return new Promise(() => {});
+        return page.playFails ? Promise.reject(new Error("play failed")) : Promise.resolve();
+      },
       pause: () => { el.paused = true; },
       load: () => { el.readyState = 0; },
       captureStream: () => (page.captureStream ? page.captureStream(el) : { getVideoTracks: () => [{ kind: "video", id: "clip-track" }] }),
       end: () => { el.paused = true; if (el.onended) el.onended(); el.dispatch("ended"); },
+      fail: () => { if (el.onerror) el.onerror(); el.dispatch("error"); },
     });
     Object.defineProperty(el, "src", {
       get: () => el._src,
@@ -71,6 +76,8 @@ function makeElement(tag, page) {
         const duration = page.durations.has(el._src) ? page.durations.get(el._src) : 10;
         Promise.resolve().then(() => {
           if (el._src !== String(v)) return;
+          if (duration === "unreadable") { el.fail(); return; } // a file the browser can't decode
+          if (duration === "silent") return; // metadata never arrives
           el.duration = duration;
           el.readyState = 1;
           if (el.onloadedmetadata) el.onloadedmetadata();
@@ -93,8 +100,10 @@ function makeElement(tag, page) {
 async function loadPage(options = {}) {
   const html = fs.readFileSync(path.join(STATIC, "index.html"), "utf8");
   const page = {
-    durations: new Map(), requests: [], recorders: [], cameraRequests: [], tracks: [], appCalls: [],
+    durations: new Map(), requests: [], recorders: [], cameraRequests: [], tracks: [], clones: [], appCalls: [],
     observers: [], playFails: false, captureStream: null,
+    // Recorder faults a test can switch on: "start" throws, "stop" throws, "silent" never fires onstop.
+    recorderFault: options.recorderFault || null,
   };
   // Tell fake MutationObservers when an element's classes change.
   page._classChanged = (el) => {
@@ -139,10 +148,15 @@ async function loadPage(options = {}) {
   // --- camera and recorder
   class FakeMediaRecorder {
     constructor(stream, opts) { this.stream = stream; this.opts = opts; this.state = "inactive"; this.mimeType = "video/webm"; page.recorders.push(this); }
-    start() { this.state = "recording"; }
+    start() {
+      if (page.recorderFault === "start") throw new Error("NotSupportedError");
+      this.state = "recording";
+    }
     stop() {
       if (this.state === "inactive") throw new Error("not recording");
+      if (page.recorderFault === "stop") throw new Error("InvalidStateError");
       this.state = "inactive";
+      if (page.recorderFault === "silent") return; // a broken recorder that never reports back
       Promise.resolve().then(() => {
         if (this.ondataavailable) this.ondataavailable({ data: new Blob(["fake-recording"], { type: "video/webm" }) });
         if (this.onstop) this.onstop();
@@ -152,7 +166,19 @@ async function loadPage(options = {}) {
   const getUserMedia = async (constraints) => {
     page.cameraRequests.push(constraints);
     if (options.cameraError) { const e = new Error("denied"); e.name = options.cameraError; throw e; }
-    const track = { kind: "video", stopped: false, onended: null, stop() { this.stopped = true; } };
+    const track = {
+      kind: "video", enabled: true, stopped: false, onended: null,
+      stop() { this.stopped = true; },
+      // A copy shares the camera but is switched on and off, and stopped, on its own.
+      clone() {
+        const copy = { kind: "video", enabled: this.enabled, stopped: false, cloneOf: this, enabledLog: [], stop() { this.stopped = true; } };
+        let on = copy.enabled;
+        Object.defineProperty(copy, "enabled", { get: () => on, set: (v) => { on = Boolean(v); copy.enabledLog.push(on); } });
+        page.clones.push(copy);
+        return copy;
+      },
+    };
+    if (options.noTrackClone) delete track.clone;
     page.tracks.push(track);
     return { getTracks: () => [track], getVideoTracks: () => [track] };
   };
@@ -255,17 +281,24 @@ function fakeRealtime(behavior = {}) {
         opts, calls: [], state: "idle",
         async connect(creds, track, stream) {
           session.calls.push("connect"); session.creds = creds; session.track = track; session.stream = stream;
+          session.sendingAt = { connect: track.enabled }; // was the picture switched on at each step?
           if (behavior.connect) await behavior.connect(session);
           session.state = "ready";
           return { sessionId: "call_1" };
         },
-        async start() { session.calls.push("start"); if (behavior.start) await behavior.start(session); session.state = "recognizing"; },
+        async start() {
+          session.calls.push("start");
+          session.sendingAt.start = session.track.enabled;
+          if (behavior.start) await behavior.start(session);
+          session.state = "recognizing";
+        },
         async stop() {
           session.calls.push("stop");
+          session.sendingAt.stop = session.track.enabled;
           if (behavior.stop) return behavior.stop(session);
           return { text: "Deaf culture", model: "iris.5.glance", confidence: 0.7, latencyMs: 1900, segments: [] };
         },
-        async hangUp() { session.calls.push("hangUp"); session.state = "closed"; },
+        async hangUp() { session.calls.push("hangUp"); session.state = "closed"; if (opts && opts.onState) opts.onState("closed"); },
       };
       made.push(session);
       return session;

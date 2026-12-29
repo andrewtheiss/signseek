@@ -16,7 +16,7 @@ from query_clips import tiny_clip
 from signseek import signed_search
 from signseek.app import create_app
 from signseek.config import load_settings
-from signseek.iris_client import SignSpeakIrisClient
+from signseek.iris_client import SignSpeakIrisClient, redact_secrets
 from signseek.search_engine import search_library
 from signseek.store import LibraryStore
 
@@ -213,6 +213,140 @@ def test_a_cache_hit_inside_the_client_is_never_labeled_live(monkeypatch):
     monkeypatch.setattr(SignSpeakIrisClient, "lookup_cached", lambda self, path, **kw: None)
     again = client.post("/api/search/sign", files={"file": ("q.mp4", clip, "video/mp4")}).json()
     assert again["mode"] == "iris5_saved"
+
+
+# --- Replays by Sign-Speak itself (Idempotent-Replayed) ----------------------------
+
+def _replay_handler(calls: list, *, replayed: bool = True):
+    """Sign-Speak answers the create request with a job that already exists and is complete."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        assert request.method == "POST" and request.url.path == "/v1/sign/translations"
+        assert request.headers["Idempotency-Key"].startswith("signseek-")
+        return httpx.Response(
+            200,
+            headers={"Idempotent-Replayed": "true"} if replayed else {},
+            json={"id": "slrtx_old", "status": "completed", "model": "iris.5.glance", "text": "Deaf culture",
+                  "confidence": 0.8, "segments": [], "usage": {"input_seconds": 3.0}, "completed_at": 1798400000},
+        )
+    return handler
+
+
+def test_a_job_replayed_by_sign_speak_is_saved_not_live(monkeypatch, isolated_data):
+    """Local cache miss, but Sign-Speak returns the job an earlier request created: not a new recognition."""
+    calls: list = []
+    assert not (isolated_data / "iris_cache.json").exists()
+    _, _, client = _make(monkeypatch, key="s8k_sk_test", handler=_replay_handler(calls))
+    clip = tiny_clip(4)
+
+    r = client.post("/api/search/sign", files={"file": ("q.mp4", clip, "video/mp4")})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mode"] == "iris5_saved"
+    assert body["saved_source"] == "sign_speak"
+    assert body["iris_job_id"] == "slrtx_old"
+    assert body["recognized_text"] == "Deaf culture"
+    assert body["saved_recorded_at"].startswith("2026-12-2")  # when the original job completed
+    assert "sent to Sign-Speak" in body["note"] and "Nothing new was sent" not in body["note"]
+    assert len(calls) == 1
+
+    # It is now saved on this server too, so the next search sends nothing.
+    again = client.post("/api/search/sign", files={"file": ("q.mp4", clip, "video/mp4")}).json()
+    assert again["mode"] == "iris5_saved" and again["saved_source"] == "local"
+    assert "Nothing new was sent" in again["note"]
+    assert len(calls) == 1
+
+
+def test_a_new_job_without_the_replay_header_is_live(monkeypatch):
+    calls: list = []
+    _, _, client = _make(monkeypatch, key="s8k_sk_test", handler=_replay_handler(calls, replayed=False))
+    body = client.post("/api/search/sign", files={"file": ("q.mp4", tiny_clip(5), "video/mp4")}).json()
+    assert body["mode"] == "iris5_live"
+    assert body["saved_source"] is None and body["note"] is None
+
+
+def test_saved_results_from_this_server_say_local(monkeypatch):
+    _, _, client = _make(monkeypatch)
+    assert client.post(f"/api/search/sign/examples/{EXAMPLE_ID}").json()["saved_source"] == "local"
+    upload = client.post("/api/search/sign", files={"file": ("clip.mp4", EXAMPLE_CLIP.read_bytes(), "video/mp4")}).json()
+    assert upload["mode"] == "iris5_saved" and upload["saved_source"] == "local"
+
+
+@pytest.mark.parametrize("header,expected", [({"Idempotent-Replayed": "true"}, True), ({"idempotent-replayed": "TRUE"}, True),
+                                             ({"Idempotent-Replayed": "false"}, False), ({}, False)])
+def test_client_reports_the_replay_header(tmp_path, header, expected):
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"clip-bytes")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers=header, json={"id": "slrtx_1", "status": "completed", "model": "iris.5.glance", "text": "Hi"})
+
+    client = SignSpeakIrisClient(api_key="s8k_sk_test", cache_path=tmp_path / "cache.json", transport=httpx.MockTransport(handler))
+    first = client.translate_video_file(clip, model="iris.5.glance")
+    assert first.replayed is expected and first.cached is False
+    second = client.translate_video_file(clip, model="iris.5.glance")
+    assert second.cached is True and second.replayed is False  # a local cache hit is its own kind of replay
+
+
+# --- Saved results for downscaled clips, without a key --------------------------
+
+def _fake_downscale(source: Path, *, enabled: bool = True) -> Path:
+    """Stands in for FFmpeg: a different, deterministic file for the same input."""
+    dest = source.with_name(source.stem + "_small.mp4")
+    dest.write_bytes(b"small:" + hashlib.sha256(source.read_bytes()).digest())
+    return dest
+
+
+def test_a_large_clip_recognized_earlier_still_replays_without_a_key(monkeypatch, isolated_data):
+    monkeypatch.setattr(signed_search, "prepare_query_clip", _fake_downscale)
+    calls: list = []
+    cfg, _, client = _make(monkeypatch, key="s8k_sk_test", handler=_job_handler(calls))
+    big = tiny_clip(6)
+    first = client.post("/api/search/sign", files={"file": ("big.mp4", big, "video/mp4")})
+    assert first.status_code == 200 and first.json()["mode"] == "iris5_live"
+
+    # Same data folder, no key: the result was saved under the downscaled copy.
+    monkeypatch.delenv("SIGN_SPEAK_API_KEY")
+    _, _, offline = _make(monkeypatch, handler=_forbid_network)
+    r = offline.post("/api/search/sign", files={"file": ("big.mp4", big, "video/mp4")})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mode"] == "iris5_saved" and body["saved_source"] == "local"
+    assert body["iris_job_id"] == "slrtx_new"
+
+    # A clip with no saved result is still refused, and nothing is left behind.
+    refused = offline.post("/api/search/sign", files={"file": ("other.mp4", tiny_clip(7), "video/mp4")})
+    assert refused.status_code == 503 and "API key" in refused.json()["detail"]
+    assert not list(cfg.uploads_dir.glob("query_*"))
+
+
+# --- Upstream errors must not leak credentials ------------------------------------
+
+def test_redact_secrets():
+    assert redact_secrets("key s8k_sk_live_abc-123 and s8k_cs_x9") == "key [redacted] and [redacted]"
+    assert redact_secrets("Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123") == "Authorization: Bearer [redacted]"
+    assert redact_secrets("my-custom-key was rejected", "my-custom-key") == "[redacted] was rejected"
+    assert redact_secrets("No credits left") == "No credits left"
+    assert redact_secrets("Missing bearer credential") == "Missing bearer credential"
+    assert redact_secrets(None) == ""
+
+
+@pytest.mark.parametrize("response", [
+    {"json": {"error": {"code": "invalid_api_key", "message": "Incorrect API key provided: s8k_sk_test_echo_me"}}},
+    {"json": {"error": {"code": "s8k_sk_test_echo_me", "message": "bad"}}},
+    {"text": "upstream proxy error for Bearer s8k_sk_test_echo_me"},
+])
+def test_upstream_error_that_echoes_the_key_is_redacted_everywhere(monkeypatch, isolated_data, response):
+    def handler(request):
+        return httpx.Response(401, **response)
+
+    _, _, client = _make(monkeypatch, key="s8k_sk_test_echo_me", handler=handler)
+    r = client.post("/api/search/sign", files={"file": ("q.mp4", tiny_clip(8), "video/mp4")})
+    assert r.status_code == 401
+    assert "s8k_" not in r.text
+    telemetry = (isolated_data / "api_telemetry.jsonl").read_text(encoding="utf-8")
+    assert '"status":"error"' in telemetry
+    assert "s8k_" not in telemetry
 
 
 def test_signed_queries_poll_faster_than_library_indexing(monkeypatch):
