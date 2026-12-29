@@ -16,10 +16,12 @@ def main():
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     stamp = venv / ".signseek-requirements"
     digest = hashlib.sha256((ROOT / "requirements.txt").read_bytes()).hexdigest()
-    if not python.is_file():
-        subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
+    if not python.is_file() or not stamp.is_file():
+        # Re-running venv in place repairs an interrupted ensurepip without
+        # deleting an existing environment or touching it on offline launches.
         stamp.unlink(missing_ok=True)
-    if not stamp.exists() or stamp.read_text() != digest:
+        subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
+    if not stamp.is_file() or stamp.read_text() != digest:
         subprocess.run([str(python), "-m", "pip", "install", "--disable-pip-version-check",
                         "-r", "requirements.txt"], check=True)
         stamp.write_text(digest)

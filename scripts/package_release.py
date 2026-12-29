@@ -8,13 +8,14 @@ from pathlib import Path, PurePosixPath
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+INTERNAL_DOCS = {"docs/SUBMISSION_DRAFT.md", "docs/DEMO_SCRIPT.md", "docs/DEMO_VIDEO_PLAN.md"}
 PRIVATE_PATH = re.compile(
     r"(^|/)(\.env(?:\..*)?|\.venv|\.aws|\.ssh|\.netrc|\.npmrc|\.pypirc|\.git|"
     r"id_(?:rsa|ecdsa|ed25519)|(?:credentials?|secrets?)(?:\..*)?|api_telemetry\.jsonl)(/|$)"
     r"|^data/(uploads|clips)/|\.(?:pem|key|p12|pfx|jks|lock|zip)$", re.I
 )
 SECRET = re.compile(
-    rb"s8k_(?:sk|ak)_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    rb"s8k_(?:sk|pk|admin|cs|ak)_[A-Za-z0-9_-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     rb"|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[A-Za-z0-9_-]{18,}|AKIA[A-Z0-9]{16}"
     rb"|bearer\s+[A-Za-z0-9_.-]{18,}"
     rb"|(?:api[_-]?key|password|secret|token)['\"]?\s*[:=]\s*"
@@ -44,7 +45,8 @@ def package(root: Path = ROOT) -> Path:
         if (mode not in {"100644", "100755"} or stage != "0" or PRIVATE_PATH.search(name)
                 or "\\" in name or ":" in name or name.startswith("/") or ".." in PurePosixPath(name).parts):
             raise ValueError(f"Unsafe or private tracked path: {name}")
-        entries.append((name, oid, mode))
+        if name not in INTERNAL_DOCS:
+            entries.append((name, oid, mode))
     required = {"run.sh", "run.bat", "scripts/launch.py", "requirements.txt", "signseek/app.py",
                 "data/library.json", "data/iris_cache.json", "sample_media/LICENSES.md"}
     missing = required.difference(name for name, _, _ in entries)
@@ -58,6 +60,8 @@ def package(root: Path = ROOT) -> Path:
         with ZipFile(candidate, "w") as archive:
             for name, oid, mode in entries:
                 content = git("cat-file", "blob", oid)
+                if name == "run.bat":
+                    content = content.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
                 scan(name, content)
                 info = ZipInfo("SignSeek/" + name)
                 info.create_system = 3

@@ -107,10 +107,12 @@ class SignSpeakIrisClient:
             fh.write(entry.model_dump_json() + "\n")
 
     def _load_cache(self) -> dict[str, Any]:
-        if not self.cache_path or not self.cache_path.exists():
+        if not self.cache_path:
             return {}
         try:
             with file_lock(self.cache_path):
+                if not self.cache_path.exists():
+                    return {}
                 cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
                 if not isinstance(cache, dict):
                     raise ValueError("Expected a cache object.")
@@ -131,13 +133,23 @@ class SignSpeakIrisClient:
     def lookup_cached(
         self, clip_path: Path, *, model: str, hint: str | None = None
     ) -> IrisTranslationResult | None:
-        """Look up the exact translation without credentials or network access."""
-        content_hash = hashlib.sha256(clip_path.read_bytes() + model.encode("utf-8")).hexdigest()
-        return self._cached_result(_cache_key(content_hash, hint), model)
+        """Read-only lookup. An unavailable cache has no usable offline result."""
+        try:
+            content_hash = hashlib.sha256(clip_path.read_bytes() + model.encode("utf-8")).hexdigest()
+            return self._cached_result(_cache_key(content_hash, hint), model)
+        except (OSError, SignSpeakError):
+            # translate_video_file still checks the cache strictly before billing.
+            return None
 
     def _cached_result(self, key: str, model: str) -> IrisTranslationResult | None:
         job = self._load_cache().get(key)
-        if not isinstance(job, dict) or job.get("status") != "completed":
+        if job is None:
+            return None
+        if (not isinstance(job, dict) or not job.get("id")
+                or not isinstance(job.get("text") or "", str)
+                or not isinstance(job.get("usage") or {}, dict)):
+            raise SignSpeakError("Invalid job in the translation cache. Check iris_cache.json.")
+        if job.get("status") != "completed":
             return None
         return IrisTranslationResult(
             job_id=job["id"],

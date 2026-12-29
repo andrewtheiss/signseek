@@ -70,6 +70,7 @@ Please add a short signed-search example showing when to use REST or WebRTC, how
 
 ### Andrew’s checks before submitting
 
+- Decide how to disclose AI assistance. Describe which parts you designed, implemented and verified, and what the AI tools contributed.
 - **Signer consent or authorization is unresolved.** Rule §4 covers ASL video and other personal data. Verify and document permission for everyone shown in the four library videos and separate query, including API processing and demo use. [Media licenses](../sample_media/LICENSES.md) document copyright only. Replace or remove uncleared footage and review derived material before distribution. Update the figures, examples and credits if the set changes.
 - Confirm eligibility, authorship, collaborators, new-work dates, funding and the rating. Check the actual shipped features, saved/live labels and job evidence. Describe WebRTC only if it ships and is verified.
 - Replace both URLs. Check free access in a clean environment through January 5, 2027. Verify the captioned video, permissions and credits, test the exact release and keep that version available for judging. No API credentials belong in the download.

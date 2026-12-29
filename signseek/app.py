@@ -7,11 +7,12 @@ import shutil
 import tempfile
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -28,8 +29,8 @@ from .models import (
 from .preprocess import crop_pixels, crop_video
 from .search_engine import search_library
 from .segmenter import SegmentationConfig, segment_asl_video
-from .store import LibraryStore, export_markdown_notes, export_srt, export_vtt, preserve_corrections
-from .validation import QUERY_FORMATS, validate_model, validate_query_clip
+from .store import IndexConflict, LibraryStore, export_markdown_notes, export_srt, export_vtt, preserve_corrections
+from .validation import QUERY_FORMATS, inspect_query_clip, validate_model
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB cap
 
@@ -230,6 +231,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/videos/{video_id}/index", response_model=VideoRecord)
     def index_video_with_iris(
         video_id: str,
+        response: Response,
         model: str = Query(default=""),
         hint: str = Query(default=""),
         mode: Literal["auto", "whole", "segments"] = Query(default="auto"),
@@ -245,9 +247,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 detail="SIGN_SPEAK_API_KEY is not set. Set SIGN_SPEAK_API_KEY in the server environment to run live IRIS 5 indexing.",
             )
         try:
-            return _index_video_live(
-                video, iris, model=chosen_model, hint=hint.strip() or None, mode=mode, crop=crop, store=store
+            report = IndexReport()
+            indexed = _index_video_live(
+                video, iris, model=chosen_model, hint=hint.strip() or None, mode=mode, crop=crop,
+                store=store, report=report,
             )
+            response.headers["X-SignSeek-Omitted-Captions"] = str(report.omitted)
+            if report.skipped:
+                response.headers["X-SignSeek-Index-Skipped"] = "true"
+            return indexed
+        except IndexConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except SignSpeakError as exc:
             raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
         except (FileNotFoundError, LookupError) as exc:
@@ -299,18 +309,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         raise HTTPException(status_code=413, detail="Signed query clip exceeds 100 MB limit.")
                     out.write(chunk)
 
-            try:
-                validate_query_clip(tmp_clip, file.filename or "")
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
             if iris.is_configured:
+                hint = "Short ASL search query for video retrieval"
+                res = iris.lookup_cached(tmp_clip, model=chosen_model, hint=hint)
                 try:
-                    res = iris.translate_video_file(
-                        tmp_clip,
-                        model=chosen_model,
-                        hint="Short ASL search query for video retrieval",
-                        response_format="json",
-                    )
+                    if res is None:
+                        # MediaRecorder can emit MP4 under a .webm filename. Use
+                        # the verified container for the outgoing MIME type.
+                        try:
+                            _, suffix = inspect_query_clip(tmp_clip, file.filename or "")
+                        except ValueError as exc:
+                            raise HTTPException(status_code=422, detail=str(exc)) from exc
+                        if suffix != ext:
+                            tmp_clip = tmp_clip.rename(tmp_clip.with_suffix(suffix))
+                        res = iris.translate_video_file(
+                            tmp_clip, model=chosen_model, hint=hint, response_format="json",
+                        )
                     recognized = res.text
                     search_res = search_library(store.load_all(), recognized, video_id=video_id)
                     return SignQueryResponse(
@@ -413,6 +427,23 @@ class _CroppedIris:
         return self.iris.translate_video_file(destination, **kwargs)
 
 
+@dataclass
+class IndexReport:
+    omitted: int = 0
+    skipped: bool = False
+
+
+def _fully_corrected(video: VideoRecord) -> bool:
+    end = 0.0
+    for seg in sorted(video.segments, key=lambda s: s.start_sec):
+        if seg.index_source != "human_corrected":
+            continue
+        if seg.start_sec > end:
+            break
+        end = max(end, seg.end_sec)
+    return end > 0 and end >= video.duration_sec
+
+
 def _index_video_live(
     video: VideoRecord,
     iris: SignSpeakIrisClient,
@@ -422,8 +453,15 @@ def _index_video_live(
     mode: Literal["auto", "whole", "segments"] = "auto",
     crop: str | None = None,
     store: LibraryStore | None = None,
+    report: IndexReport | None = None,
 ) -> VideoRecord:
     """Index a video, optionally cropping to a saved or newly supplied signer region."""
+    if _fully_corrected(video) or (mode == "segments" and all(
+        s.index_source == "human_corrected" for s in video.segments
+    )):
+        if report is not None:
+            report.skipped = True
+        return video
     chosen = video.signer_crop if crop is None else crop.strip()
     if chosen and chosen.lower() == "none":
         chosen = None
@@ -431,9 +469,14 @@ def _index_video_live(
     def recognize(client) -> VideoRecord:
         result = _index_video_media(video, client, model=model, hint=hint, mode=mode, store=store)
         result = result.model_copy(update={"signer_crop": chosen or None})
-        if store is not None:
-            return store.commit_index(video, result)
-        return result
+        saved = store.commit_index(video, result) if store is not None else preserve_corrections(video, result)
+        if report is not None:
+            retained = {(s.segment_id, s.iris_job_id) for s in saved.segments if s.index_source != "human_corrected"}
+            report.omitted = sum(
+                s.index_source != "human_corrected" and (s.segment_id, s.iris_job_id) not in retained
+                for s in result.segments
+            )
+        return saved
 
     if not chosen:
         return recognize(iris)
@@ -469,8 +512,7 @@ def _index_video_media(
     previously_whole = (
         video.duration_sec > 180.0
         and bool(unreviewed)
-        and all(s.split_reason == "iris_native" for s in unreviewed)
-        and len({s.iris_job_id for s in unreviewed}) == 1
+        and all(s.split_reason == "iris_native" and s.iris_job_id for s in unreviewed)
     )
     use_whole = mode == "whole" or (mode == "auto" and (video.duration_sec <= 180.0 or previously_whole))
     full_path = Path(video.video_path)
@@ -526,8 +568,7 @@ def _index_video_media(
                     input_seconds_billed=res.input_seconds,
                 )
             ]
-        indexed = video.model_copy(update={"segments": native_segs, "index_source": "iris5_live"})
-        return preserve_corrections(video, indexed) if store is None else indexed
+        return video.model_copy(update={"segments": native_segs, "index_source": "iris5_live"})
 
     if use_whole:
         raise FileNotFoundError(f"Video file not found: {full_path}")
@@ -576,7 +617,10 @@ def _index_video_media(
                 }
             )
         )
-    return video.model_copy(update={"segments": updated_segments, "index_source": "iris5_live"})
+    recognized = any(s.index_source != "human_corrected" for s in updated_segments)
+    return video.model_copy(update={
+        "segments": updated_segments, "index_source": "iris5_live" if recognized else video.index_source,
+    })
 
 
 app = create_app()

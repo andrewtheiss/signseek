@@ -13,10 +13,10 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from signseek.app import _index_video_live
+from signseek.app import IndexReport, _index_video_live
 from signseek.config import load_settings
 from signseek.iris_client import SignSpeakIrisClient
-from signseek.store import LibraryStore
+from signseek.store import IndexConflict, LibraryStore
 from signseek.validation import ALLOWED_MODELS
 
 
@@ -56,7 +56,18 @@ def main() -> None:
         if vid is None:
             continue
         print(f"\n=== Indexing {vid.video_id} ({vid.duration_sec:.1f}s) mode={args.mode} model={args.model} ===")
-        updated = _index_video_live(vid, iris, model=args.model, mode=args.mode, crop=args.crop, store=store)
+        report = IndexReport()
+        try:
+            updated = _index_video_live(
+                vid, iris, model=args.model, mode=args.mode, crop=args.crop, store=store, report=report
+            )
+        except IndexConflict as exc:
+            raise SystemExit(str(exc)) from exc
+        if report.skipped:
+            print("  [skipped] No unreviewed material to index.")
+            continue
+        if report.omitted:
+            print(f"  [warning] Omitted {report.omitted} machine captions to preserve reviewed passages.")
         recognized = sum(1 for s in updated.segments if s.transcript.strip())
         if recognized:
             print(f"  [ok] {updated.video_id}: {recognized} transcript segments saved.")

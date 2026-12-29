@@ -1,8 +1,11 @@
 """Offline tests for indexing, concurrent edits and translation cache identity."""
+import hashlib
 import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -12,7 +15,7 @@ from fastapi.testclient import TestClient
 from scripts import index_live_iris5 as cli
 from signseek.app import _index_video_live, create_app
 from signseek.config import load_settings
-from signseek.iris_client import IrisTranslationResult, SignSpeakError, SignSpeakIrisClient
+from signseek.iris_client import IrisTranslationResult, SignSpeakError, SignSpeakIrisClient, _cache_key
 from signseek.store import LibraryStore, file_lock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +55,7 @@ def test_blank_edits_and_first_original(library):
 
 
 @pytest.mark.parametrize("use_cli", [False, True])
-def test_reindex_merges_concurrent_edits_across_changed_boundaries(library, monkeypatch, use_cli):
+def test_reindex_merges_concurrent_edits_across_changed_boundaries(library, monkeypatch, use_cli, capsys):
     store, client = library
     video, other = store.load_all()[:2]
     first, second = video.segments[1:3]
@@ -72,9 +75,11 @@ def test_reindex_merges_concurrent_edits_across_changed_boundaries(library, monk
         monkeypatch.setattr(SignSpeakIrisClient, "get_usage", lambda *a, **kw: {})
         monkeypatch.setattr(sys, "argv", ["index", "--video", video.video_id])
         cli.main()
+        assert "Omitted 3 machine captions" in capsys.readouterr().out
     else:
         r = client.post(f"/api/videos/{video.video_id}/index")
         assert r.status_code == 200, r.text
+        assert r.headers["X-SignSeek-Omitted-Captions"] == "3"
     updated = store.get(video.video_id)
     assert updated.description == "new description"
     assert [s.transcript for s in updated.segments] == ["machine", "teacher", "student", "machine"]
@@ -110,6 +115,88 @@ def test_revert_during_whole_video_reindex_wins(library, monkeypatch):
     updated = store.get(video.video_id)
     assert updated.segments[0] == video.segments[0]
     assert updated.segments[1].transcript == "machine"
+    assert updated.segments[1].input_seconds_billed == 10
+
+
+def test_long_video_auto_after_edit_reindex_and_revert(library, monkeypatch):
+    store, client = library
+    video = store.get("cdc-parents-supporting-children")
+    original = video.segments[0]
+    store.edit_transcript(video.video_id, original.segment_id, "reviewed")
+    calls = []
+
+    def fake(self, path, **kwargs):
+        calls.append(kwargs["metadata"]["mode"])
+        return result((0, 2), (10, 17))
+
+    monkeypatch.setattr(SignSpeakIrisClient, "translate_video_file", fake)
+    url = f"/api/videos/{video.video_id}/index"
+    assert client.post(url, params={"hint": "new hint"}).status_code == 200
+    current = store.get(video.video_id)
+    assert current.segments[0].index_source == "human_corrected"
+    current.segments[0] = original
+    assert len({s.iris_job_id for s in current.segments}) == 2
+    store.upsert(current)
+    response = client.post(url)
+    assert response.status_code == 200, response.text
+    assert calls == ["whole", "whole"]
+
+
+@pytest.mark.parametrize("same_ids", [True, False])
+def test_concurrent_indexes_never_splice_jobs(library, monkeypatch, same_ids):
+    store, client = library
+    video = store.load_all()[0]
+    url = f"/api/videos/{video.video_id}/index"
+
+    def fake(self, path, **kwargs):
+        if kwargs["hint"] == "started first":
+            # Finish a second job while the first is still in recognition.
+            assert client.post(url, params={"hint": "saved first"}).status_code == 200
+            return replace(result((0, 1), (3, 4)), job_id="stale")
+        first = result((0, 1))
+        if same_ids:
+            first.segments[0]["id"] = video.segments[0].segment_id
+            first.segments[0]["start"] = video.segments[0].start_sec
+            first.segments[0]["end"] = video.segments[0].end_sec
+        return first
+
+    if same_ids:
+        video.segments = video.segments[:1]
+        store.upsert(video)
+    monkeypatch.setattr(SignSpeakIrisClient, "translate_video_file", fake)
+    stale = client.post(url, params={"hint": "started first"})
+    assert stale.status_code == 409, stale.text
+    assert [s.iris_job_id for s in store.get(video.video_id).segments] == ["new"]
+
+
+@pytest.mark.parametrize("mode", ["segments", "whole", "auto"])
+def test_fully_corrected_video_skips_recognition_and_preserves_source(library, monkeypatch, mode):
+    store, client = library
+    video = store.load_all()[0]
+    video.index_source = "unindexed"
+    video.segments = [video.segments[0].model_copy(update={
+        "start_sec": 0, "end_sec": video.duration_sec, "duration_sec": video.duration_sec,
+        "split_reason": "video_end", "index_source": "human_corrected", "iris_job_id": None,
+    })]
+    if mode == "segments":
+        video.segments[0].end_sec -= 1  # Reviewed clips can leave silent gaps.
+    store.upsert(video)
+    monkeypatch.setattr(SignSpeakIrisClient, "translate_video_file", lambda *a, **kw: pytest.fail("must not bill"))
+    response = client.post(f"/api/videos/{video.video_id}/index", params={"mode": mode})
+    assert response.status_code == 200
+    assert response.headers["X-SignSeek-Index-Skipped"] == "true"
+    assert response.json()["index_source"] == "unindexed"
+    assert store.get(video.video_id) == video
+
+
+def test_all_new_captions_conflict_keeps_other_passages(library, monkeypatch):
+    store, client = library
+    video = store.load_all()[0]
+    reviewed = store.edit_transcript(video.video_id, video.segments[0].segment_id, "reviewed")
+    monkeypatch.setattr(SignSpeakIrisClient, "translate_video_file", lambda *a, **kw: result((0, 0.5), (0.5, 1)))
+    response = client.post(f"/api/videos/{video.video_id}/index")
+    assert response.headers["X-SignSeek-Omitted-Captions"] == "2"
+    assert store.get(video.video_id) == reviewed
 
 
 def test_segment_mode_skips_reviewed_even_without_clip_and_rechecks_before_billing(library, monkeypatch):
@@ -166,6 +253,24 @@ def test_bundled_hint_migration(isolated_data):
         assert client.lookup_cached(path, model=model) is None
         assert client.translate_video_file(path, model=model, hint=hint).cached
 
+    # For the eight clips no longer shipped, use their pre-migration
+    # bytes+model digests. Two additional FCC jobs used the same trial hint.
+    hints = {t["key"]: t["hint"] for t in evidence["trials"]}
+    archived = [
+        ("4102bdc22f88c280363e327f3c8596030d9f8b4eaf6b0e85ae8841dcb5d7fce5", hints["nws"], "c12d9c42"),
+        ("e05913879b44f396e1ef58f39e9d3f7c80f6df3d21136b3516d1ebf99b8ddbb6", hints["fcc"], "8c4afa57"),
+        ("d44238404fdf6a221cafa65c854a340a947035e3c20ef4ac15da4a21b5b40c50", hints["fcc"], "59c4baea"),
+        ("e237728f85cd12f50c957846cf6862a4cd645def21baca0c8630a43e2aaafc9f", hints["fcc"], "a6fe0063"),
+        ("e575490877096a61d42d369d6dfd5e9d804d21940f97c64e739f06aafd9f285a", QUERY_HINT, "a1ef782e"),
+        ("b716d786ddfd73a1195d58e3ec3714932cb282e539377f30345a904ca02b3e8a", hints["nws_crop"], "77d11c23"),
+        ("470527d093d9eea5ae9ecff03440387bd6b609b342f5b25f73a895741a53c02d", hints["tortoise"], "e7b66f4e"),
+        ("4391c77402a891588cd87770346742a069db27324679deb07c28102851366087", QUERY_HINT, "14182b45"),
+    ]
+    jobs = json.loads(cache.read_bytes())
+    for digest, hint, job_prefix in archived:
+        assert jobs[_cache_key(digest, hint)]["id"].startswith("slrtx_" + job_prefix)
+        assert _cache_key(digest, hint + "!") not in jobs
+
 
 def test_hint_cache_round_trip(tmp_path):
     clip = tmp_path / "query.mp4"
@@ -186,9 +291,35 @@ def test_unreadable_cache_does_not_trigger_billing(tmp_path):
     cache = tmp_path / "cache.json"
     cache.write_bytes(b"{")
     client = SignSpeakIrisClient(None, cache_path=cache)
+    assert client.lookup_cached(cache, model=MODEL) is None
     with pytest.raises(SignSpeakError, match="translation cache"):
         client.translate_video_file(cache)
     assert cache.read_bytes() == b"{"
+
+
+def test_malformed_cached_job_unavailable_offline_and_blocks_paid_retry(tmp_path):
+    clip = tmp_path / "clip.mp4"
+    client = SignSpeakIrisClient(None, cache_path=tmp_path / "cache.json")
+    assert client.lookup_cached(clip, model=MODEL) is None
+    clip.write_bytes(b"clip")
+    digest = hashlib.sha256(clip.read_bytes() + MODEL.encode()).hexdigest()
+    client._save_cache_entry(_cache_key(digest, None), {"status": "completed"})
+    assert client.lookup_cached(clip, model=MODEL) is None
+    with pytest.raises(SignSpeakError, match="Invalid job"):
+        client.translate_video_file(clip, model=MODEL)
+
+
+def test_first_cache_read_waits_for_creator(tmp_path, monkeypatch):
+    cache = tmp_path / "cache.json"
+
+    @contextmanager
+    def writer_finishes(path):
+        assert path == cache
+        cache.write_text('{"first": {}}')
+        yield
+
+    monkeypatch.setattr("signseek.iris_client.file_lock", writer_finishes)
+    assert SignSpeakIrisClient(None, cache_path=cache)._load_cache() == {"first": {}}
 
 
 def test_process_writers_and_nested_locks(isolated_data):

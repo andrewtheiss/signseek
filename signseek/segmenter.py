@@ -61,6 +61,8 @@ def probe_video(video_path: Path) -> VideoMetadata:
                  "-of", "default=noprint_wrappers=1:nokey=1", str(video_path)],
                 text=True, timeout=15,
             ).strip()
+        except OSError as exc:
+            raise ValueError("Could not start FFprobe. Check that it is installed and on PATH.") from exc
         except subprocess.SubprocessError as exc:
             raise ValueError("FFprobe could not determine video duration.") from exc
         try:
@@ -229,6 +231,8 @@ def run_ffmpeg_atomic(cmd: list[str], destination: Path) -> Path:
         output = Path(tmp) / destination.name
         try:
             subprocess.run([*cmd, str(output)], check=True, capture_output=True, timeout=300)
+        except OSError as exc:
+            raise ValueError("Could not start FFmpeg. Check that it is installed and on PATH.") from exc
         except subprocess.TimeoutExpired as exc:
             raise ValueError("FFmpeg timed out after five minutes.") from exc
         except subprocess.CalledProcessError as exc:

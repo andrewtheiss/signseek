@@ -78,10 +78,21 @@ def file_lock(path: Path):
                 # Closing the descriptor also releases flock on Unix.
 
 
+class IndexConflict(RuntimeError):
+    """Another recognition job replaced the index while this one ran."""
+
+
+def _index_identity(video: VideoRecord) -> list[tuple]:
+    # Transcript edits and reverts leave the underlying job and timing intact.
+    return [(s.segment_id, s.iris_job_id, s.start_sec, s.end_sec) for s in video.segments]
+
+
 def preserve_corrections(
     current: VideoRecord, indexed: VideoRecord, *, before: VideoRecord | None = None
 ) -> VideoRecord:
     """Keep reviewed intervals intact even if IRIS split, joined or omitted them."""
+    if before is not None and _index_identity(current) != _index_identity(before):
+        raise IndexConflict("Another index was saved during recognition. Reload the video.")
     # An edit can also be a revert. Respect changes made since the snapshot,
     # including skipped clips which were reverted during another paid call.
     baseline = {s.segment_id: s for s in (before or current).segments}
@@ -101,10 +112,16 @@ def preserve_corrections(
             for old in kept
         )
     ]
-    # A single untimed result spanning the whole video can conflict with just
-    # one correction. Do not erase all the other searchable passages in that case.
-    if not fresh and len(indexed.segments) == 1 and indexed.segments[0].split_reason == "video_end":
+    # If every result conflicts, keep the other searchable passages too.
+    if not fresh:
         return current
+    # Whole-video usage belongs to the job. If its first caption conflicts,
+    # carry the charge on the first surviving caption from that same job.
+    first = indexed.segments[0]
+    if (first.split_reason == "iris_native" and first.input_seconds_billed
+            and first.iris_job_id == fresh[0].iris_job_id and first is not fresh[0]
+            and not any(s.iris_job_id == first.iris_job_id and s.input_seconds_billed for s in kept)):
+        fresh[0] = fresh[0].model_copy(update={"input_seconds_billed": first.input_seconds_billed})
     merged = kept + fresh
     merged.sort(key=lambda s: s.start_sec)
     return indexed.model_copy(update={

@@ -59,7 +59,7 @@ Restart with the same launcher. Use only authorized footage. A new signed query 
 
 For the Python commands below use `.venv/bin/python` on macOS/Linux or `.venv\Scripts\python.exe` on Windows. To index one video, run `python scripts/index_live_iris5.py --video <video-id>`. Omitting `--video` indexes the entire library. The cache matches the same bytes, model and exact hint. Changing the hint or crop may incur charges. The long CDC video retains whole-video indexing in auto mode.
 
-Reindexing preserves human corrections and their original times. If a new machine caption overlaps a correction, SignSeek omits that caption in full because it cannot reliably split its text. Per-segment indexing skips reviewed clips.
+Reindexing preserves human corrections and their original times. If a new machine caption overlaps a correction, SignSeek omits that caption in full because it cannot reliably split its text. The CLI and the `X-SignSeek-Omitted-Captions` response header report the count. Per-segment indexing skips reviewed clips. Corrections spanning the entire video skip recognition. If another index finishes first, the stale request returns HTTP 409 and leaves the saved index intact.
 
 `python scripts/seed_samples.py` recreates the library with empty, unindexed segments. It refuses to overwrite live or corrected transcripts unless you pass `--force`.
 
@@ -103,4 +103,4 @@ See `sample_media/LICENSES.md`.
 
 ## Build a local release
 
-From a reviewed checkout, run `python scripts/package_release.py`. The script reads the **Git index**. Include new files in the index before building. It excludes unstaged changes and untracked files, rejects private paths and scans the archived bytes for common key and token patterns. Review the contents manually too. The local output is `dist/SignSeek.zip`. Nothing is uploaded. Test the extracted copy in a clean folder and resolve the [authorization checklist](sample_media/LICENSES.md) before distribution.
+From a reviewed checkout, run `python scripts/package_release.py`. The script reads the **Git index**. Include new files in the index before building. It excludes the submission draft, demo script, filming plan, unstaged changes and untracked files. It rejects private paths and scans the archived bytes for common key and token patterns. Review the contents manually too. The local output is `dist/SignSeek.zip`. Nothing is uploaded. Test the extracted copy in a clean folder and resolve the [authorization checklist](sample_media/LICENSES.md) before distribution.

@@ -32,8 +32,14 @@ def _seconds(value: str | None) -> float:
 
 def validate_query_clip(path: Path, filename: str) -> float:
     """Check the actual container, moving video stream and duration, including streaming WebM."""
-    expected = QUERY_FORMATS.get(Path(filename).suffix.lower())
-    if not expected:
+    duration, _ = inspect_query_clip(path, filename)
+    return duration
+
+
+def inspect_query_clip(path: Path, filename: str) -> tuple[float, str]:
+    """Validate once and return the measured duration and a container-compatible suffix."""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in QUERY_FORMATS:
         raise ValueError("Choose an MP4, MOV or WebM video.")
     try:
         output = subprocess.check_output([
@@ -48,8 +54,11 @@ def validate_query_clip(path: Path, filename: str) -> float:
         raise ValueError("Cannot verify this video. Check the clip and FFprobe installation.") from exc
 
     container = info.get("format", {})
-    if expected not in container.get("format_name", "").split(","):
-        raise ValueError("Video format does not match the file extension.")
+    formats = container.get("format_name", "").split(",")
+    if QUERY_FORMATS[suffix] not in formats:
+        suffix = next((ext for ext, fmt in QUERY_FORMATS.items() if fmt in formats), "")
+        if not suffix:
+            raise ValueError("Choose an MP4, MOV or WebM video.")
     streams = info.get("streams", [])
     video_ids = {
         s["index"] for s in streams if s["codec_type"] == "video"
@@ -74,4 +83,4 @@ def validate_query_clip(path: Path, filename: str) -> float:
         duration = max(duration, end - start)
     if not 0 < duration <= MAX_QUERY_SECONDS:
         raise ValueError(f"Choose a video longer than zero and at most {MAX_QUERY_SECONDS:g} seconds.")
-    return duration
+    return duration, suffix
