@@ -25,6 +25,8 @@ from .models import (
     SignQueryResponse,
     VideoRecord,
 )
+from . import realtime as realtime_api
+from . import signed_search
 from .preprocess import crop_pixels, crop_video
 from .search_engine import search_library
 from .segmenter import SegmentationConfig, segment_asl_video
@@ -84,6 +86,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         poll_interval_sec=cfg.poll_interval_sec,
         poll_timeout_sec=cfg.poll_timeout_sec,
     )
+    # Signed queries are short clips: poll faster and give up sooner than library
+    # indexing. Shares the translation cache and telemetry file with ``iris``.
+    query_iris = SignSpeakIrisClient(
+        api_key=cfg.sign_speak_api_key,
+        base_url=cfg.sign_speak_base_url,
+        telemetry_path=cfg.telemetry_path,
+        cache_path=cfg.data_dir / "iris_cache.json",
+        max_inline_bytes=cfg.max_inline_bytes,
+        poll_interval_sec=cfg.query_poll_interval_sec,
+        poll_timeout_sec=cfg.query_poll_timeout_sec,
+        max_retries=1,
+    )
+    realtime_minter = realtime_api.build_minter(cfg)
 
     app = FastAPI(
         title="SignSeek",
@@ -96,6 +111,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
     if cfg.sample_media_dir.exists():
         app.mount("/media/samples", StaticFiles(directory=str(cfg.sample_media_dir)), name="sample_media")
+
+    app.state.iris = iris
+    app.state.query_iris = query_iris
+    app.state.realtime_minter = realtime_minter
+    app.include_router(signed_search.build_router(cfg, store))
+    app.include_router(realtime_api.build_router(lambda: app.state.realtime_minter))
 
     @app.get("/", include_in_schema=False)
     def root() -> FileResponse:
@@ -133,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "live_iris5_segments": live_segments,
             "demo_sample_segments": demo_segments,
             "human_corrected_segments": human_segments,
+            **realtime_api.status_fields(cfg, app.state.realtime_minter),
         }
 
     @app.get("/api/videos", response_model=list[VideoRecord])
@@ -290,9 +312,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         file: UploadFile = File(...),
         video_id: str | None = Form(default=None),
         model: str = Form(default=""),
-        fallback_query: str = Form(default=""),
     ) -> SignQueryResponse:
-        """Accept a short webcam or uploaded ASL query clip, recognize via IRIS 5, and search."""
+        """Accept a short webcam or uploaded ASL query clip, recognize via IRIS 5, and search.
+
+        Replays a saved IRIS 5 result for the same clip when one exists (mode
+        "iris5_saved"). Without an API key and without a saved result it refuses
+        with 503; it never substitutes a made-up query.
+        """
         started = time.monotonic()
         ext = Path(file.filename or "query.webm").suffix.lower() or ".webm"
         tmp_clip = cfg.uploads_dir / f"query_{uuid.uuid4().hex[:8]}{ext}"
@@ -306,41 +332,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     out.write(chunk)
 
             chosen_model = model.strip() or cfg.query_model
-            if iris.is_configured:
-                try:
-                    res = iris.translate_video_file(
-                        tmp_clip,
-                        model=chosen_model,
-                        hint="Short ASL search query for video retrieval",
-                        response_format="json",
-                    )
-                    recognized = res.text
-                    search_res = search_library(store.load_all(), recognized, video_id=video_id)
-                    return SignQueryResponse(
-                        recognized_text=recognized,
-                        confidence=res.confidence,
-                        model=res.model,
-                        mode="iris5_live",
-                        iris_job_id=res.job_id,
-                        latency_ms=res.latency_ms,
-                        search=search_res,
-                    )
-                except SignSpeakError as exc:
-                    raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
-            else:
-                demo_text = fallback_query.strip() or "Deaf culture"
-                search_res = search_library(store.load_all(), demo_text, video_id=video_id)
-                elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
-                return SignQueryResponse(
-                    recognized_text=demo_text,
-                    confidence=None,
+            try:
+                return signed_search.run_signed_query(
+                    tmp_clip,
+                    iris=app.state.query_iris,
+                    store=store,
+                    examples=signed_search.load_signed_examples(cfg),
                     model=chosen_model,
-                    mode="demo_fallback",
-                    iris_job_id=None,
-                    latency_ms=elapsed_ms,
-                    search=search_res,
-                    note="Offline Demo Fallback: SIGN_SPEAK_API_KEY is not configured. Edit the recognized query box below or configure SIGN_SPEAK_API_KEY for live IRIS 5 recognition.",
+                    video_id=video_id or None,
+                    downscale=cfg.query_downscale,
+                    started=started,
                 )
+            except SignSpeakError as exc:
+                raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
         finally:
             tmp_clip.unlink(missing_ok=True)
 

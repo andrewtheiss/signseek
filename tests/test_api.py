@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from query_clips import tiny_clip
 from signseek.app import create_app
 from signseek.config import load_settings
 
@@ -38,12 +39,20 @@ def test_ui_status_search_edit_and_exports(monkeypatch) -> None:
         assert r_exp.status_code == 200
         assert len(r_exp.text) > 20
 
+    # Without an API key, an unknown clip is refused. No query is ever made up.
     r_sign = client.post(
         "/api/search/sign",
-        files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},
+        files={"file": ("query.mp4", tiny_clip(), "video/mp4")},
         data={"fallback_query": "American Sign Language"},
     )
-    assert r_sign.status_code == 200
-    sign_data = r_sign.json()
-    assert sign_data["recognized_text"] == "American Sign Language"
-    assert sign_data["search"]["total_matches"] >= 1
+    assert r_sign.status_code == 503
+    assert "recognized_text" not in r_sign.json()
+    assert "API key" in r_sign.json()["detail"]
+
+    # The bundled signed example replays its saved IRIS 5 result, labeled as saved.
+    r_example = client.post("/api/search/sign/examples/deaf-culture-acquisition")
+    assert r_example.status_code == 200
+    example = r_example.json()
+    assert example["mode"] == "iris5_saved"
+    assert example["recognized_text"].startswith("Deaf culture, in the past")
+    assert example["search"]["total_matches"] >= 1

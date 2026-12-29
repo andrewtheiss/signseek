@@ -283,3 +283,54 @@ mark { background: rgba(245, 158, 11, 0.35); color: #fef08a; padding: 0 2px; bor
 .signer-crop-options label { display: block; margin: 8px 0 4px; }
 .signer-crop-options input { width: 100%; max-width: 320px; padding: 8px; }
 .signer-crop-options p { margin: 6px 0 0; }
+
+/* --- Signed search: example chips, camera dialog, result banner --- */
+.example-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.example-row-label { color: var(--muted); font-size: 0.84rem; }
+.chip {
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px 12px; font-size: 0.84rem; font-weight: 600; cursor: pointer;
+}
+.chip:hover { border-color: var(--primary); }
+.chip:focus-visible, .sign-modal-card button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.chip-signed { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+.chip-signed:hover { border-color: var(--accent); }
+
+.signed-clip-thumb {
+  width: 96px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: #000;
+}
+.signed-clip-thumb.mirrored, #webcamPreview.mirrored { transform: scaleX(-1); }
+
+.sign-modal-card { max-width: 600px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.sign-notice {
+  margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 0.86rem;
+  background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.45); color: #fde68a;
+}
+.webcam-wrap { position: relative; }
+.sign-stage-label {
+  position: absolute; top: 8px; left: 8px; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+  background: rgba(4, 8, 14, 0.82); color: var(--text); border: 1px solid var(--border);
+}
+.sign-stage-label.recording { border-color: var(--danger); color: #fecaca; }
+.sign-stage-label.saved { border-color: rgba(245, 158, 11, 0.6); color: #fde68a; }
+.sign-stage-label.live { border-color: rgba(34, 197, 94, 0.6); color: #86efac; }
+.sign-countdown {
+  position: absolute; left: 0; right: 0; top: 0; height: 280px; max-height: 100%;
+  display: grid; place-items: center; font-size: 5rem; font-weight: 800; color: #fff;
+  background: rgba(4, 8, 14, 0.45); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8); pointer-events: none;
+}
+.sign-progress { position: relative; height: 22px; background: #0e1520; border-top: 1px solid var(--border); }
+.sign-progress-bar { height: 100%; width: 0; background: var(--danger); opacity: 0.75; transition: width 0.1s linear; }
+.sign-progress.clip .sign-progress-bar { background: var(--primary); }
+.sign-progress-text {
+  position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.76rem; font-weight: 700;
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+.sign-interim {
+  margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border);
+  font-size: 0.95rem; min-height: 2.4em;
+}
+.sign-interim .sign-interim-label { display: block; font-size: 0.74rem; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+.sign-example-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.inline-form { flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .sign-progress-bar { transition: none; } }

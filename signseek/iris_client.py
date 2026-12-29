@@ -253,6 +253,33 @@ class SignSpeakIrisClient:
                     stacklevel=2,
                 )
 
+    def lookup_cached(
+        self,
+        clip_path: Path,
+        *,
+        model: str,
+        hint: str | None = None,
+    ) -> IrisTranslationResult | None:
+        """Return a completed cached result for this clip and model, or None. Never calls the network."""
+        if not clip_path.exists():
+            return None
+        content_hash = hashlib.sha256(clip_path.read_bytes() + model.encode("utf-8")).hexdigest()
+        cached_job = self._load_cache().get(content_hash)
+        if not isinstance(cached_job, dict) or cached_job.get("status") != "completed":
+            return None
+        usage = cached_job.get("usage") or {}
+        return IrisTranslationResult(
+            job_id=cached_job["id"],
+            model=cached_job.get("model") or model,
+            text=(cached_job.get("text") or "").strip(),
+            confidence=cached_job.get("confidence"),
+            segments=cached_job.get("segments") or [],
+            input_seconds=usage.get("input_seconds"),
+            latency_ms=0.0,
+            raw_response=cached_job,
+            cached=True,
+        )
+
     def translate_video_file(
         self,
         clip_path: Path,
