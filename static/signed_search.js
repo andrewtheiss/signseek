@@ -421,7 +421,7 @@
     }
     startReadinessMonitor();
     setPhase("camera");
-    status("The camera is on and the preview is mirrored. No video is sent until you record. " +
+    status("The camera is on and the preview is mirrored. Your camera picture is not sent until you record. " +
       "Keep your face and both hands in view, then choose Start signing.");
     if (caps.realtime && Realtime && track) openCameraSession(track);
     el.record.focus();
@@ -440,31 +440,25 @@
 
   /**
    * Open a live session for the camera without sending the camera picture yet.
-   * The call gets a copy of the camera track that is switched off, so it carries black
-   * frames until a take is being recorded (see gateVideo). Getting the session admitted
-   * early is what makes the first take fast; the picture itself only leaves the device
-   * between "Recording" and "Stop".
+   * The call gets a relay track that carries a neutral grey placeholder until a take is
+   * being recorded (see gateVideo). Getting the session admitted early is what makes the
+   * first take fast; the picture itself only leaves the device between "Recording" and "Stop".
    */
   function openCameraSession(track) {
-    if (!track || typeof track.clone !== "function") return null; // can't gate it: record a clip instead
-    let copy;
-    try { copy = track.clone(); } catch (_) { return null; }
-    copy.enabled = false;
-    let sendStream = s.stream;
-    if (typeof MediaStream === "function") {
-      try { sendStream = new MediaStream([copy]); } catch (_) { sendStream = s.stream; }
-    }
-    return rtBegin(copy, sendStream, copy);
+    if (!track || !Realtime.createVideoRelay) return null; // can't gate it: record a clip instead
+    const relay = Realtime.createVideoRelay(s.stream);
+    if (!relay) return null;
+    return rtBegin(relay.track, relay.stream, relay);
   }
 
-  /** Let the camera picture through to the live session, or switch it back to black frames. */
+  /** Let the camera picture through to the live session, or switch back to the placeholder. */
   function gateVideo(rt, open) {
     if (rt && rt.sendTrack) rt.sendTrack.enabled = Boolean(open);
   }
 
   /**
    * Mint a client secret and open one call. rt.ready resolves to true or false; it never rejects.
-   * sendTrack is the gated camera copy this session owns (camera takes only).
+   * sendTrack is the gated camera relay this session owns (camera takes only).
    */
   function rtBegin(track, stream, sendTrack) {
     if (s.rt) rtEnd(s.rt);
@@ -1137,7 +1131,7 @@
       if (wasExample) status("Example closed.");
       else if (alreadySent) status("Canceled. The clip had already been sent for recognition; its result was thrown away.");
       else if (wasLive) status("Canceled. Live recognition was stopped and nothing was searched.");
-      else if (beforeRecording) status("Canceled before recording started. No video was sent.");
+      else if (beforeRecording) status("Canceled before recording started. Your camera picture was not sent.");
       else status("Canceled. The recording was thrown away and nothing was sent.");
     }
     return wasBusy;

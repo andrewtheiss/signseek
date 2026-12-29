@@ -8,15 +8,15 @@ Find a passage in a signed video and replay it in ASL. The four sample videos an
 2. Open a terminal in the folder containing this README. Run **`.\run.bat`** on Windows or **`sh run.sh`** on macOS/Linux. First launch installs dependencies into `.venv` and normally needs internet. Later launches reuse it offline.
 3. Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)**. Search for **social media**, jump to the CDC passage near 2:50, and try looping it at 0.75×. Stop the server with Ctrl+C.
 
-For an offline signed-search walkthrough, the saved translation of `sample_media/deaf_culture_acquisition_query.mp4` begins “Deaf culture, in the past, came from Deaf schools and Deaf clubs”. Paste those words into search and open *Introduction to Deaf Culture*. This replays the text retrieval step. Recognition of new signing requires a configured server and internet access. Edits persist in `data/library.json`.
+For an offline signed-search walkthrough, click **Try a signed example** under the search box. It plays `sample_media/deaf_culture_acquisition_query.mp4`, shows its saved IRIS 5 result (“Deaf culture, in the past, came from Deaf schools and Deaf clubs…”), and jumps to *Introduction to Deaf Culture*. Recognition of new signing requires a configured server and internet access. Edits persist in `data/library.json` and saved moments in `data/moments.json`.
 
 **Before sharing or reprocessing any sample footage**, verify signer consent or authorization for that use. See [media credits and clearance status](sample_media/LICENSES.md).
 
 ## Core Capabilities
 1. **Natural-Pause ASL Segmentation (Deterministic):** Analyzes frame-to-frame motion energy with OpenCV to detect natural signing pauses, cutting cut-point motion energy by **56.1%** vs. naive 10-second fixed chunking (`EVALUATION.md`). Used for uploaded videos and optional per-segment indexing.
 2. **Sign-Speak IRIS 5 Integration (`/v1`):** Submits videos/clips to `POST https://api.sign-speak.com/v1/sign/translations` (`iris.5.gaze` for library indexing, `iris.5.glance` for signed queries) with content-hash caching, `Idempotency-Key`, fail-fast `402`/`quota_exceeded` handling, and cleanup of separately uploaded remote files. By default, new videos up to 180 seconds are indexed whole using IRIS 5's native timed segments. An optional signer-region crop sends only part of the frame for recognition.
-3. **Dual-Mode Search (Type-to-Search + Sign-to-Search):** Token-boundary exact phrase matching, Snowball stemming, curated synonyms, and bounded fuzzy matching with HTML-safe highlighting and a strict score floor.
-4. **Visual-First UX:** Zero audio reliance, high-contrast layout, motion-energy timeline scrubber with clickable match pins, a fixed **1.5-second pre-roll** for search matches (playback starts 1.5 seconds before the match, or at 0) & **Loop Clip** replay, webcam lighting/clarity/framing readiness checks, inline transcript correction (`human_corrected`), playback speed selector (`0.5x`–`1.5x`), and exports (`.md`, `.json`, `.vtt`, `.srt`).
+3. **Dual-Mode Search (Type-to-Search + Sign-to-Search):** Token-boundary exact phrase matching, Snowball stemming, curated synonyms, IDF weighting for full-sentence questions, and bounded fuzzy matching with HTML-safe highlighting. When nothing clears the score floor, the closest moments are shown and labeled as such.
+4. **Visual-First UX:** Zero audio reliance, high-contrast layout, motion-energy timeline scrubber with clickable match pins, a fixed **1.5-second pre-roll** for search matches (playback starts 1.5 seconds before the match, or at 0) & **Loop Clip** replay, webcam lighting/clarity/framing readiness checks, in-page transcript correction with revert to the AI text (`human_corrected`), saved moments and links that open at a timestamp, keyboard navigation, playback speed selector (`0.5x`–`1.5x`), and exports (`.md`, `.json`, `.vtt`, `.srt`).
 
 ## Demo Library
 
@@ -34,12 +34,13 @@ These four videos were selected from seven ASL videos tested with live IRIS 5. `
 | Angle | Metric | Measured Result |
 | --- | --- | --- |
 | **1. Natural-Pause Segmentation** | Cut-point motion energy vs. 10s fixed chunks (4 real ASL videos) | **-56.1%** (`0.3048` vs. `0.6937`; 28/36 natural pauses) |
-| **2. Search Retrieval** | 20-query benchmark on the current live transcripts | **90.0% P@1** (18/20), **85.0% Recall@3**, **0.9000 MRR@10**; literal substring baseline 30.0% P@1 |
+| **2. Search Retrieval** | 20-query benchmark on the current live transcripts | **95.0% P@1** (19/20), **100.0% Hit@3**, **97.5% Recall@3**, **0.9750 MRR@10**; literal substring baseline 30.0% P@1 |
 | **3. Live IRIS 5 Latency and Cost** | 4 current library videos (425.5 s), `iris.5.gaze` | **206.20 s** total (39.13–77.87 s per video), **$2.1273** |
-| **3. Live Signed Search** | 10 s clip from a separate video, `iris.5.glance` | **24.21 s**, **$0.0209**, 4 matching segments; first is the introduction to Deaf culture |
+| **3. Live Signed Search** | 10 s clip from a separate video, `iris.5.glance` | **24.21 s**, **$0.0209**, 8 matching segments with the current search; first is the introduction to Deaf culture |
+| **3. Real-Time Signed Search** | Stop to final text at 15 fps in the app dialog (3 clips, headless Chrome) | **1.1–1.4 s** |
 | **4. Transcript Fidelity** | Comparison with reference captions or official transcripts | Content-word F1 **39.4%–86.3%**; word error rate **26.2%–103.3%** across the four library videos |
 
-The bundled library contains 46 unchanged live IRIS 5 transcript segments. Recognition captures the main topics of these videos but is not word-for-word: some passages are condensed, paraphrased, or incorrect. Search scores measure retrieval over the stored transcripts, not translation accuracy. Across all initial and subsequent tests, including excluded videos, Sign-Speak reported **16.554 credits ($4.1385)**.
+The bundled library contains 46 unchanged live IRIS 5 transcript segments. Recognition captures the main topics of these videos but is not word-for-word: some passages are condensed, paraphrased, or incorrect. Search scores measure retrieval over the stored transcripts, not translation accuracy. Across all tests, including excluded videos and the December 29 signed-search timing runs, Sign-Speak reported **19.774 credits ($4.9435)**.
 
 ## Live Sign-Speak IRIS 5
 
@@ -78,7 +79,7 @@ Every signed-search result says where it came from.
 
 Set `SIGNSEEK_REALTIME=1` (with `SIGN_SPEAK_API_KEY`) to recognize signing over Sign-Speak's real-time WebRTC API instead of uploading a recording. The server mints a one-session client secret with a fixed configuration; the browser streams the camera at about 640x480 directly to Sign-Speak, shows text while you sign, and shows the measured time from stopping to the final text. If the live session cannot start or the result does not arrive, the recording made alongside it is sent the regular way.
 
-The session is opened when the camera is turned on, so the first take starts quickly, but the camera picture is only sent while a take is being recorded. Until **Start signing** finishes its countdown, and again from **Stop and search** or **Cancel**, the call carries a switched-off copy of the camera track (black frames).
+The session is opened when the camera is turned on, so the first take starts quickly, but the camera picture is only sent while a take is being recorded. Until **Start signing** finishes its countdown, and again from **Stop and search** or **Cancel**, the call carries a plain grey placeholder instead of the camera picture.
 
 Recognition runs at 15 fps by default because it was faster from stop to final text than 30 fps in live tests.
 
@@ -120,7 +121,7 @@ Then index with that region:
 python scripts/index_live_iris5.py --video <video-id> --crop 0,0,0.6,1
 ```
 
-In the web app, open **Signer region for indexing (optional)** below the video, enter the region, and click **Index with IRIS 5**. The API accepts the same value:
+In the web app, open **Advanced & Export Tools** below the video, then **Signer region for indexing (optional)**, enter the region, and click **Index with IRIS 5**. The API accepts the same value:
 
 ```text
 POST /api/videos/<video-id>/index?crop=0,0,0.6,1

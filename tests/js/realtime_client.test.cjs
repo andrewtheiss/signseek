@@ -593,3 +593,41 @@ test("the module never writes to the console", async () => {
   }
   assert.deepEqual(printed, []);
 });
+
+test("the video relay sends only a placeholder until opened, and the camera only while open", () => {
+  const drawn = [];
+  const out = { stopped: false, stop() { this.stopped = true; } };
+  const canvas = {
+    width: 0, height: 0,
+    getContext: () => ({
+      drawImage: (src) => drawn.push(src === video ? "camera" : "other"),
+      fillRect: (x, y, w) => { if (w === canvas.width) drawn.push("placeholder"); },
+    }),
+    captureStream: () => ({ getVideoTracks: () => [out] }),
+  };
+  const video = { videoWidth: 1280, play: () => Promise.resolve() };
+  let tick = null;
+  const camera = { getVideoTracks: () => [{ getSettings: () => ({ width: 1280, height: 720 }) }] };
+  const relay = Realtime.createVideoRelay(camera, {
+    document: { createElement: (tag) => (tag === "canvas" ? canvas : video) },
+    setInterval: (fn) => { tick = fn; return 1; },
+    clearInterval: () => { tick = null; },
+  });
+  assert.equal(relay.track, out);
+  assert.equal(canvas.width, 640);
+  assert.equal(canvas.height, 360);
+  tick();
+  assert.ok(!drawn.includes("camera"));
+  relay.enabled = true;
+  assert.equal(drawn.at(-1), "camera");
+  relay.enabled = false;
+  tick();
+  assert.equal(drawn.at(-1), "placeholder");
+  relay.stop();
+  relay.enabled = true;
+  assert.equal(relay.enabled, false);
+  assert.equal(out.stopped, true);
+  assert.equal(tick, null);
+  assert.equal(video.srcObject, null);
+  assert.equal(Realtime.createVideoRelay(camera, { document: { createElement: () => ({}) } }), null);
+});

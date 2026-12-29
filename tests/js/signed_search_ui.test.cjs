@@ -423,16 +423,16 @@ test("real-time take: session opens with the camera, interim text shows, latency
   const session = rt.made[0];
   assert.deepEqual(session.calls, ["connect"]);
   assert.equal(session.creds.client_secret, SESSION.client_secret);
-  // The session is opened early, but with a switched-off copy of the camera track:
+  // The session is opened early, but through a relay that holds the camera picture back:
   // the camera picture does not leave the device before a take is being recorded.
   const [copy] = page.clones;
-  assert.equal(session.track, copy);
+  assert.equal(session.track, copy.track);
   assert.notEqual(session.track, page.tracks[0]);
   assert.equal(copy.cloneOf, page.tracks[0]);
   assert.equal(session.sendingAt.connect, false);
   assert.equal(copy.enabled, false);
   assert.equal(page.tracks[0].enabled, true); // the preview is not affected
-  assert.match(page.el("signModalStatus").textContent, /No video is sent until you record/);
+  assert.match(page.el("signModalStatus").textContent, /camera picture is not sent until you record/);
   assert.equal(page.el("realtimeBadge").textContent, "Live recognition: ready");
 
   page.el("recordSignBtn").click();
@@ -544,7 +544,7 @@ test("Cancel during the countdown: the camera picture was never sent, and the me
   assert.equal(copy.stopped, true);
   assert.deepEqual(rt.made[0].calls, ["connect", "hangUp"]); // slr.start was never sent
   assert.equal(page.recorders.length, 0);
-  assert.equal(page.el("signModalStatus").textContent, "Canceled before recording started. No video was sent.");
+  assert.equal(page.el("signModalStatus").textContent, "Canceled before recording started. Your camera picture was not sent.");
   assert.equal(page.tracks[0].stopped, false); // camera stays on for another try
   assert.equal(page.requestsTo("POST", "/api/search/sign").length, 0);
 });
@@ -577,7 +577,7 @@ test("if live recognition does not start, the picture is switched off again and 
   assert.equal(page.el("signedQueryMode").textContent, "Live IRIS 5 (iris.5.glance)");
 });
 
-test("a camera track that can't be copied is never handed to a live session", async () => {
+test("a camera that can't be relayed is never handed to a live session", async () => {
   const rt = fakeRealtime();
   const page = await loadPage({ status: rtStatus, realtime: rt, noTrackClone: true, routes: rtRoutes() });
   await startRecording(page);

@@ -5,20 +5,30 @@
 ## Before recording
 
 - **Clear the footage first.** [Rule §4](https://www.sign-speak.com/hackathon/rules) requires consent or authorization from the people shown. The [copyright credits](../sample_media/LICENSES.md) alone do not document this. Verify coverage for the project, API processing and demo, or replace uncleared clips and rehearse with the replacements. Include the source and license links in the video description.
-- Use a fresh extracted copy, all videos in scope and no personal data visible. Run the [judge quickstart](../README.md). This storyboard targets the planned merged UI. Verify the saved example, result ordering, inline edit, bookmarks and timestamp links before filming. Show only features that work in the submitted build.
-- Keep the signer’s hands and face unobscured. Put captions in a separate lower band. Show the actual saved-result label throughout the opening. For a live take, use fresh authorized signing, show the real outcome and label any cut with the measured wait. Clearing a cache does not guarantee a new job. Andrew need not sign on camera.
+- Use a fresh extracted copy, all videos in scope and no personal data visible. Run the [judge quickstart](../README.md). For the live opening, start the server with your API key and `SIGNSEEK_REALTIME=1`. Rehearse the live clip, saved example, result ordering, inline edit, saved moments and timestamp links before filming. Show only features that work in the submitted build. Recording details are in `DEMO_VIDEO_PLAN.md`.
+- Keep the signer’s hands and face unobscured. Put captions in a separate lower band. Keep the actual result label visible throughout the opening. Show the real outcome and label any cut with the measured wait. Clearing a cache does not guarantee a new job. Andrew need not sign on camera.
 
-## 0:00–0:12 | Start with signing
+## 0:00–0:06 | Start with the question
 
-**Screen** — Open signed search immediately. Play the ten-second *Deaf culture Acquisition* excerpt in the saved example. Keep “Saved IRIS 5 result” visible.
+**Screen** — The library and search box.
 
-> I’m studying for class. I remember the signs for Deaf culture, but which video explained it? I can start with this signed question.
+> I’m studying for class. I remember the signs for Deaf culture, but which video explained it?
 
-## 0:12–0:48 | Find the explanation in another video
+## 0:06–0:40 | Search with a signed clip, live
 
-**Screen** — Replay the saved recognition. Highlight “Deaf schools and Deaf clubs” in the returned text. Select the match in *Introduction to Deaf Culture* near 0:01. Show the title change, then let the original signer play for several seconds. Keep the query and its source distinct from the library result.
+**Screen** — Open **Sign to Search**, choose the ten-second *Deaf culture Acquisition* excerpt and click **Recognize clip live**. Keep the clip, the “Live recognition of a chosen clip” label and the changing live text in view. Do not cut between the clip ending and the result. Hold on the “Live IRIS 5 · real time · chosen clip” badge and the measured time, then let *Introduction to Deaf Culture* play for several seconds.
 
-> This clip comes from a different video, outside my library. You’re seeing a saved Sign-Speak translation. IRIS 5 picked up Deaf schools and clubs. SignSeek uses those words to search my recordings. Here’s the passage about beliefs, values and shared experiences. I can watch the explanation in ASL.
+> This is a clip of another signer, from a video outside my library. IRIS 5 recognizes it live while it plays, and the result arrives about a second after the clip ends. SignSeek uses those words to search my recordings and jumps to the passage about beliefs, values and shared experiences. I can watch the explanation in ASL.
+
+Use the time shown in the take. If the take falls back to the regular path, record it again.
+
+## 0:40–0:48 | Try it yourself
+
+**Screen** — Click **Try a signed example**, then **See results**. Keep “Saved IRIS 5 result” visible.
+
+> You can try the same search in one click with this saved result. No key or camera needed.
+
+If real time is unavailable on filming day, open with the saved example instead and say it is a saved translation.
 
 ## 0:48–1:13 | Study a specific passage
 
@@ -28,7 +38,7 @@
 
 ## 1:13–1:42 | Make a missed word searchable
 
-**Screen** — Search “membership” and show the lack of an exact hit, even if nearby results appear. Open *The Deaf Community*. Review 0:10–0:18 against the [published captions](../data/references/deaf_community.vtt). Pause on “It's not related to Deaf culture.” Edit inline, save, show the updated caption and human correction badge, then repeat the search. Open the corrected hit.
+**Screen** — Search “membership” and show the lack of an exact hit, even if nearby results appear. Open *The Deaf Community*. Review 0:10–0:18 against the [published captions](../data/references/deaf_community.vtt). Pause on “It's not related to Deaf culture.” Edit inline, save, show the updated caption and the “Edited” badge, then repeat the search. Open the corrected hit.
 
 **Paste for the demonstration** — “Membership in the Deaf community is not based on a level of inability to hear.”
 
@@ -44,9 +54,9 @@ The reference cue runs 12–16 seconds. The IRIS cue runs 10.944–13.447 second
 
 ## 2:02–2:20 | Show the integration and a limit
 
-**Screen** — Show a simple diagram over the actual transcript and timeline. “Library → IRIS 5 gaze → timed text” and “Signed clip → IRIS 5 glance → local search → ASL playback”. Show the saved job and latency row from [the evaluation](../EVALUATION.md).
+**Screen** — Show a simple diagram over the actual transcript and timeline. “Library → IRIS 5 gaze → timed text” and “Signed clip → IRIS 5 glance → local search → ASL playback”. Show the measured latency rows from [the evaluation](../EVALUATION.md).
 
-> IRIS 5 gaze indexed the library. Glance recognized our signed clip. That ten-second request took about 24 seconds over REST. Search runs locally after recognition. Translations can miss details, so the original video stays one click away.
+> IRIS 5 gaze indexed the library. Glance recognized our signed clip. A regular upload took about 24 seconds in our tests. The live connection returned results in one to two seconds after the clip ended. Search runs locally after recognition. Translations can miss details, so the original video stays one click away.
 
 ## 2:20–2:30 | Close and credit
 

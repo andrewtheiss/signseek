@@ -112,7 +112,7 @@ Costs below are calculated from billed input seconds at $0.30/min for `iris.5.ga
 
 Indexing the four current library videos used 425.458 input seconds, took 206.20 s in total (39.13–77.87 s per video), and cost $2.1273. Latency is a single measurement per request and includes upload and polling.
 
-The initial run used 4.415 credits ($1.1038), including $0.1320 for three empty FCC fallback requests. The client no longer performs that automatic fallback. Rebuilding the library used **12.139 credits ($3.0348)** across 7 requests. Cumulative usage reported by Sign-Speak is **16.554 credits ($4.1385)**, or 844.013 input seconds across 14 requests.
+The initial run used 4.415 credits ($1.1038), including $0.1320 for three empty FCC fallback requests. The client no longer performs that automatic fallback. Rebuilding the library used **12.139 credits ($3.0348)** across 7 requests. Usage reported by Sign-Speak through December 27 was **16.554 credits ($4.1385)**, or 844.013 input seconds across 14 requests.
 
 ### Signed search
 
@@ -126,6 +126,29 @@ Two new signed searches used clips from videos outside the rebuilt library. The 
 | Deaf culture Acquisition, 0–10 s | Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture. | 4 matches; first is Deaf culture intro at 0.701 s | 8 matches; first is Deaf culture intro at 0.701 s |
 
 The second clip is bundled as `sample_media/deaf_culture_acquisition_query.mp4`. Its first result is "Deaf culture is made up of beliefs, behaviors, arts, literature, traditions, values, and shared experiences." The other results are in The Deaf Community, including the incorrect segment "It's not related to Deaf culture." The query video and both Deaf-culture library videos feature the same signer. This is one successful example, not a signed-search accuracy benchmark.
+
+### December 29 signed-search timing
+
+These runs compared the previous build with the updated build on the same day. The regular-path clips were 8-second 1280×720 excerpts from two library videos. The updated build used excerpts starting 0.3 s later, so each was a new job, and downscaled them to 480 px high. Times run from the request to the result.
+
+| Excerpt | Previous build (s) | Updated build (s) | Matches before → after |
+| --- | ---: | ---: | ---: |
+| Deaf culture intro, from 0:05 | 26.44 | 24.93 | 0 → 1 |
+| Deaf culture intro, from 0:20 | 24.71 | 24.05 | 1 → 5 |
+| CDC Parents Supporting Children, from 1:40 | 26.15 | 24.23 | 1 → 2 |
+
+Real-time recognition (`iris.5.glance`, with `iris.5.glimpse` for interim text) was measured in headless Chrome from the end of the clip or take to the final text.
+
+| Test | Frame rate | Stop to final text (s) |
+| --- | ---: | --- |
+| Real-time client, 3 sessions | 30 | 5.40, 3.40, 1.50 |
+| Real-time client, 4 sessions | 15 | 1.13, 2.10, 1.68, 1.29 |
+| App dialog, Recognize clip live, 3 clips | 15 | 1.3, 1.1, 1.4 |
+| App dialog, simulated camera fed by sample footage, 2 takes | 15 | 1.3, 1.1 |
+
+All seven client sessions succeeded. Sessions were ready 2.8 to 5.4 s after they were requested, and that setup time is not included above. An earlier version held back the camera with black frames, and recognition after those frames returned unrelated text with low confidence (0.27 and 0.34). The app now sends a grey placeholder instead, which was recognized normally. No person was tested at a camera. These are small samples, not a benchmark.
+
+Usage reported by Sign-Speak after these tests was **19.774 credits ($4.9435)**, or 1,065.069 input seconds.
 
 ### Transcript coverage
 

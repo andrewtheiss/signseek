@@ -527,5 +527,88 @@
     };
   }
 
-  return { createRealtimeSession, buildTrickleFragment, trustedCallUrl, RealtimeError, EVENTS_CHANNEL, DEFAULTS };
+  /**
+   * A video track that carries a neutral placeholder until it is opened, and the camera
+   * picture only while open. The call can be admitted early without sending the camera.
+   *
+   * A disabled camera track (black frames) does not work here: in live tests, recognition
+   * that followed a stretch of black frames returned unrelated, low-confidence text. A
+   * lightly moving grey placeholder followed by the camera picture was recognized normally.
+   *
+   * Returns null when the browser cannot capture a canvas.
+   */
+  function createVideoRelay(cameraStream, deps) {
+    const d = deps || {};
+    const doc = d.document || (typeof document !== "undefined" ? document : null);
+    if (!doc || !cameraStream) return null;
+    const every = d.setInterval || setInterval;
+    const stopEvery = d.clearInterval || clearInterval;
+    let canvas, ctx, source, stream, track;
+    try {
+      canvas = doc.createElement("canvas");
+      if (typeof canvas.captureStream !== "function") return null;
+      const camera = cameraStream.getVideoTracks()[0];
+      const size = (camera && camera.getSettings && camera.getSettings()) || {};
+      const w = size.width || 640;
+      const h = size.height || 480;
+      const scale = Math.min(1, 640 / Math.max(w, h));
+      canvas.width = Math.max(2, Math.round((w * scale) / 2) * 2);
+      canvas.height = Math.max(2, Math.round((h * scale) / 2) * 2);
+      ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      source = doc.createElement("video");
+      source.muted = true;
+      source.playsInline = true;
+      source.srcObject = cameraStream;
+      const playing = source.play();
+      if (playing && playing.catch) playing.catch(() => {});
+    } catch (_) {
+      return null;
+    }
+    let open = false;
+    let stopped = false;
+    let frame = 0;
+    const draw = () => {
+      frame += 1;
+      const { width, height } = canvas;
+      if (open && source.videoWidth) {
+        ctx.drawImage(source, 0, 0, width, height);
+        return;
+      }
+      ctx.fillStyle = "#777777";
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#888888";
+      ctx.fillRect((frame * 7) % Math.max(1, width - 40), Math.round(height / 3), 40, 40);
+    };
+    draw();
+    try {
+      stream = canvas.captureStream(30);
+      track = stream.getVideoTracks()[0];
+    } catch (_) {
+      track = null;
+    }
+    if (!track) { source.srcObject = null; return null; }
+    const timer = every(draw, 33);
+    return {
+      track,
+      stream,
+      get enabled() { return open; },
+      set enabled(value) {
+        if (stopped) return;
+        open = Boolean(value);
+        draw(); // switch the outgoing picture at once
+      },
+      stop() {
+        if (stopped) return;
+        open = false;
+        draw();
+        stopped = true;
+        stopEvery(timer);
+        source.srcObject = null;
+        track.stop();
+      },
+    };
+  }
+
+  return { createRealtimeSession, createVideoRelay, buildTrickleFragment, trustedCallUrl, RealtimeError, EVENTS_CHANNEL, DEFAULTS };
 });

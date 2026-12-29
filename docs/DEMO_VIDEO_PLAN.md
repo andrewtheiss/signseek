@@ -46,7 +46,7 @@ Things that will catch you out:
 - **The real-time path does not use the cache.** **Recognize clip live** runs a new recognition every time, even for the bundled clip, and uses a little credit each time.
 - **Deleting the cache does not make an old clip live again.** The request key is derived from the clip, so Sign-Speak returns the existing job for as long as it keeps it (30 days). The app now detects that reply and labels it **Saved**, with a note that the clip was sent and Sign-Speak returned the earlier result. Cut a different excerpt instead.
 - **A regular request made after a failed live attempt can come back Saved.** The note then says some of the clip may already have been sent. It is still not a live result; do not film it as one.
-- **The camera picture is only sent while a take is being recorded.** The live session is opened when the camera is turned on, but it carries black frames until the countdown ends, and again from Stop or Cancel. If the video says anything about privacy, say exactly that.
+- **The camera picture is only sent while a take is being recorded.** The live session is opened when the camera is turned on, but it carries a plain grey placeholder until the countdown ends, and again from Stop or Cancel. If the video says anything about privacy, say exactly that.
 - **Try a signed example never calls IRIS 5**, with or without a key. It is always Saved.
 - The real-time text for a clip may differ from the saved text for the same clip. Rehearse and use what actually appears.
 
@@ -62,7 +62,10 @@ Things that will catch you out:
 | A live session is ready about 2.8 to 5.4 s after it is requested | Same test. This wait happens when the camera is turned on (or when **Recognize clip live** is pressed), before any signing. It is not part of the stop-to-final time, and the video must not hide that it exists. |
 | "About 2 seconds instead of 24" | Allowed only in this form: regular upload took 22 to 24 s (Dec 27); real time took 1.1 to 2.1 s from stop to final text in four tests at 15 fps (Dec 29). They were different clips and different runs, so say "in our tests", and show the number from the take being filmed. |
 | The time shown in the banner during a filmed take ("The result arrived N s after...") | Always allowed: it is measured in that take. Prefer it over any number in this table. |
-| Real-time time for a person signing at a camera | **Not measured.** The live tests played a clip into the session. Make no camera-specific speed claim unless a filmed camera take shows one. |
+| Merged build, **Recognize clip live** through the real dialog: 1.3 s, 1.1 s, 1.4 s | Measured Dec 29 in headless Chrome on three clips. All three stayed on the real-time path. |
+| Merged build, camera flow with a simulated camera fed by sample footage: 1.3 s and 1.1 s | Measured Dec 29 in headless Chrome. This checks the plumbing only. |
+| Real-time time for a person signing at a camera | **Not measured.** Make no camera-specific speed claim unless a filmed camera take shows one. |
+| Merged build, regular path on three 8 s clips: 24.9 s, 24.0 s, 24.2 s | Measured Dec 29. The previous build took 26.4 s, 24.7 s and 26.1 s on nearly the same excerpts. |
 | The bundled signed example lands on "Introduction to Deaf Culture" at 0:00 | Measured Dec 27, regular path. |
 | "First signed-video search" | Do not claim. Retrieval research exists. |
 
@@ -70,7 +73,7 @@ Things that will catch you out:
 
 ### 1. Real-time go/no-go (by Wed Dec 30, noon PT)
 
-The real-time client has now been tested live: 7 of 7 sessions succeeded when a video clip was played into the session from headless Chrome. What has not been tested live is the dialog around it, on Andrew's machine, in a normal Chrome window. So the check still has to be run, but it is a confirmation, not a gamble.
+The merged dialog has been tested live in headless Chrome: three clip runs and two simulated-camera runs all returned real-time results. It has not been run on Andrew's machine in a normal Chrome window, so run this check there once before filming.
 
 Start the server with the key and `SIGNSEEK_REALTIME=1` (recognition runs at 15 fps unless `SIGNSEEK_REALTIME_FPS` says otherwise; leave it alone). In **Sign to Search**, choose the bundled clip and press **Recognize clip live**. Pass if, five times in a row:
 
@@ -79,7 +82,7 @@ Start the server with the key and `SIGNSEEK_REALTIME=1` (recognition runs at 15 
 - the final text arrives and the banner shows a time (the tests saw 1.1 to 2.1 s at 15 fps),
 - no run falls back to "Sending the clip the regular way".
 
-Also do one camera take, because the camera path has one thing the live tests did not cover: the call is opened with the camera picture switched off, and it is switched on when recording starts. Turn on the camera, wait for "Live recognition: ready", press **Start signing**, sign or wave for a few seconds, then **Stop and search**. Pass if "Live text so far" appears or a final text arrives with the `Live IRIS 5 · real time` label. If the take ends with "didn't recognize any signing" twice in a row while the clip path works, treat the camera path as not ready: use option A only, and tell the builder.
+Also do one camera take on the computer you will film with. Turn on the camera, wait for "Live recognition: ready", press **Start signing**, sign or wave for a few seconds, then **Stop and search**. Pass if "Live text so far" updates and a final text arrives with the `Live IRIS 5 · real time` label. If the take ends with unrelated text or "didn't recognize any signing" twice in a row while the clip path works, treat the camera path as not ready: use option A only, and tell the builder.
 
 If the clip path fails, film the regular-path version of the hero shot (see "If real time is not ready").
 
@@ -89,10 +92,10 @@ Only one clip has a known good result today:
 
 | Clip | Recognized text (regular path, Dec 27) | Result |
 | --- | --- | --- |
-| `sample_media/deaf_culture_acquisition_query.mp4` (first 10 s of "Deaf culture Acquisition", CC BY 3.0, Tyler Hetu) | "Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture." | 4 matches; first is "Introduction to Deaf Culture" at 0:00 |
-| First 8 s of "Deaf vs deaf" (CC BY 3.0, Tyler Hetu) | "In 1972, a man from Hong Kong named James Wood explained the terminology about Deaf people." | No matches. Do not use. |
+| `sample_media/deaf_culture_acquisition_query.mp4` (first 10 s of "Deaf culture Acquisition", CC BY 3.0, Tyler Hetu) | "Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture." | 8 matches; first is "Introduction to Deaf Culture" at 0:00 |
+| First 8 s of "Deaf vs deaf" (CC BY 3.0, Tyler Hetu) | "In 1972, a man from Hong Kong named James Wood explained the terminology about Deaf people." | 4 loose matches on "Deaf people". Do not use. |
 
-For the hero shot through the real-time path, the bundled clip is fine (real time is always a new recognition).
+For the hero shot through the real-time path, the bundled clip is fine (real time is always a new recognition). On Dec 29 it returned "Including Deaf culture, how did Deaf schools and Deaf clubs come together to form Deaf culture?" and landed on "Introduction to Deaf Culture".
 Cut more candidates so the video isn't riding on one clip, and so the regular-path fallback has clips that have never been sent (step 3 explains why it needs more than one):
 
 ```bash
@@ -150,8 +153,8 @@ Record each shot as its own file, two or three good takes. Caption text below is
 | 2 | 0:06–0:40 | **Hero.** Click **Sign to Search** → choose the clip → **Recognize clip live**. The signer's clip plays, "Live text so far" fills in, the clip ends, the banner appears, and the page jumps into a different video at the matching moment and plays. | The stage label "Live recognition of a chosen clip"; the banner `Live IRIS 5 · real time · chosen clip`; the line "The result arrived N s after the clip ended"; the match landing | **Live** |
 | 3 | 0:40–0:50 | Click **Try a signed example**, then **See results**. Caption: judges can replay this saved result in one click, with no key and no camera. | The badge `Saved IRIS 5 result`; the note "Nothing new was sent to Sign-Speak" | **Saved**; say so |
 | 4 | 0:50–1:15 | Typed search. Click the chip **social media** (lands in the CDC video at 2:49). Turn on **Loop Clip** and pick **0.75x**. | Result jumping across videos; loop and speed controls | n/a |
-| 5 | 1:15–1:40 | Correct a wrong line, then search for a word from the correction and land on it. (If the inline editor is merged; otherwise the existing Edit button.) | Before and after text; the "Human Corrected" badge; the new search hit | n/a |
-| 6 | 1:40–1:58 | Save a moment and open its share link. (Only if that feature is merged; otherwise give these seconds to shot 2 or 4.) | The saved moment; the link reopening at the timestamp | n/a |
+| 5 | 1:15–1:40 | Correct a wrong line in the page, then search for a word from the correction and land on it. | Before and after text; the "Edited" badge; the new search hit | n/a |
+| 6 | 1:40–1:58 | Save a moment and open its share link. | The saved moment; the link reopening at the timestamp | n/a |
 | 7 | 1:58–2:20 | How IRIS 5 is used, as plain text on screen: library videos → `iris.5.gaze`; signed questions → `iris.5.glance`, live over WebRTC. Then one limitation: recognition is not word for word (content-word F1 39% to 86% on these four videos), which is why corrections exist. | The limitation, in the captions | n/a |
 | 8 | 2:20–2:30 | Credits: footage titles, authors, licenses; "Built during the IRIS 5 Hackathon"; signer credit if a volunteer took part. | Credits readable for at least 5 seconds | n/a |
 
@@ -234,7 +237,7 @@ Editing: Clipchamp or DaVinci Resolve, 1080p H.264 at 10 to 12 Mbps.
 
 | When (PT) | What |
 | --- | --- |
-| Tue Dec 29 | Merge builds. Real-time check in the dialog with the key (the client itself passed 7 of 7 live). Cut candidate clips, including two that stay unsent. Decide on outreach and on the consent question. |
+| Tue Dec 29 | Real-time check in the dialog on Andrew's computer with the key (it passed in headless Chrome). Cut candidate clips, including two that stay unsent. Decide on outreach and on the consent question. |
 | Wed Dec 30, by noon | Real-time go/no-go. Volunteer yes/no. Rehearsal table filled in. |
 | Wed Dec 30, afternoon | Film all shots. Keep the raw files. |
 | Thu Dec 31, morning | Edit, caption, run the honesty checklist, export. |
@@ -245,6 +248,6 @@ Editing: Clipchamp or DaVinci Resolve, 1080p H.264 at 10 to 12 Mbps.
 
 1. Ask Sign-Speak whether openly licensed footage meets the consent rule, or replace it with consented footage.
 2. Whether to invite a Deaf or fluent signer (option E, or phone clips for option A), and who.
-3. Approve about $1 of IRIS 5 credit for the real-time check and rehearsals.
+3. Rehearsals should cost about $1 of IRIS 5 credit. Andrew already approved spending what live testing needs.
 4. Whether to include the beginner-signer insert (option D) if it passes rehearsal.
 5. Voiceover or captions only.

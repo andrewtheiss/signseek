@@ -118,3 +118,12 @@ def test_submission_field_lengths():
     for field in fields:
         name, text = field.split("\n", 1)
         assert 0 < len(text.strip()) <= 1000, name
+
+def test_fixture_exemptions_are_exact():
+    name = "tests/test_realtime.py"
+    fixture = package_release.TEST_FIXTURES[name][0]
+    package_release.scan(name, b"KEY = b'" + fixture + b"'")
+    with pytest.raises(ValueError, match="Possible credential"):
+        package_release.scan(name, fixture + b"_more")
+    with pytest.raises(ValueError, match="Possible credential"):
+        package_release.scan("notes.txt", fixture)

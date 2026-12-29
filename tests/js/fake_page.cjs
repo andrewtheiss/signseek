@@ -274,27 +274,37 @@ async function loadPage(options = {}) {
 /** A controllable stand-in for static/realtime_client.js. */
 function fakeRealtime(behavior = {}) {
   const made = [];
+  const sending = (track) => (track.relay ? track.relay.enabled : track.enabled);
   return {
     made,
+    createVideoRelay(cameraStream) {
+      const camera = cameraStream.getVideoTracks()[0];
+      if (!camera.clone) return null;
+      const relay = camera.clone();
+      relay.enabled = false;
+      relay.track = { kind: "video", enabled: true, relay };
+      relay.stream = { getVideoTracks: () => [relay.track] };
+      return relay;
+    },
     createRealtimeSession(deps, opts) {
       const session = {
         opts, calls: [], state: "idle",
         async connect(creds, track, stream) {
           session.calls.push("connect"); session.creds = creds; session.track = track; session.stream = stream;
-          session.sendingAt = { connect: track.enabled }; // was the picture switched on at each step?
+          session.sendingAt = { connect: sending(track) }; // was the picture switched on at each step?
           if (behavior.connect) await behavior.connect(session);
           session.state = "ready";
           return { sessionId: "call_1" };
         },
         async start() {
           session.calls.push("start");
-          session.sendingAt.start = session.track.enabled;
+          session.sendingAt.start = sending(session.track);
           if (behavior.start) await behavior.start(session);
           session.state = "recognizing";
         },
         async stop() {
           session.calls.push("stop");
-          session.sendingAt.stop = session.track.enabled;
+          session.sendingAt.stop = sending(session.track);
           if (behavior.stop) return behavior.stop(session);
           return { text: "Deaf culture", model: "iris.5.glance", confidence: 0.7, latencyMs: 1900, segments: [] };
         },

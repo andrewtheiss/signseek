@@ -34,6 +34,9 @@ def _forbid_network(request: httpx.Request) -> httpx.Response:
 
 
 def _make(monkeypatch, *, key: str | None = None, handler=None):
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        # Without FFmpeg the test clips are placeholders. Clip validation has its own tests.
+        monkeypatch.setattr(signed_search, "inspect_query_clip", lambda path, name: (2.0, Path(name).suffix))
     if key:
         monkeypatch.setenv("SIGN_SPEAK_API_KEY", key)
     cfg = load_settings(ROOT)
