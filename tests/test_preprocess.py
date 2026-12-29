@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ def test_crop_pixels():
     assert crop_pixels("0.05,0,0.5375,1", 1920, 1080) == (96, 0, 1032, 1080)
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="Requires FFmpeg")
 def test_crop_indexing_preserves_original_and_persists(tmp_path):
     cfg = load_settings(ROOT)
     store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)

@@ -8,10 +8,9 @@ from __future__ import annotations
 import argparse
 import math
 import shutil
-import subprocess
 from pathlib import Path
 
-from .segmenter import probe_video
+from .segmenter import probe_video, run_ffmpeg_atomic
 
 
 def parse_crop(value: str) -> tuple[float, float, float, float]:
@@ -51,20 +50,14 @@ def crop_video(source: Path, destination: Path, crop: str) -> Path:
     x, y, w, h = crop_pixels(crop, meta.width, meta.height)
     if not shutil.which("ffmpeg"):
         raise RuntimeError("FFmpeg is required to crop videos.")
-    destination.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(source), "-map", "0:v:0",
         "-vf", f"crop={w}:{h}:{x}:{y},setsar=1",
         "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(destination),
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart",
     ]
-    try:
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
-    except subprocess.CalledProcessError as exc:
-        destination.unlink(missing_ok=True)
-        raise ValueError(f"FFmpeg could not crop the video: {exc.stderr.strip()}") from exc
-    return destination
+    return run_ffmpeg_atomic(cmd, destination)
 
 
 def main() -> None:

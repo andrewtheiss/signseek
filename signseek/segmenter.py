@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -54,19 +55,16 @@ def probe_video(video_path: Path) -> VideoMetadata:
         cap.release()
 
     if duration <= 0.0:
-        out = subprocess.check_output(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                str(video_path),
-            ],
-            text=True,
-        ).strip()
+        try:
+            out = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(video_path)],
+                text=True, timeout=15,
+            ).strip()
+        except OSError as exc:
+            raise ValueError("Could not start FFprobe. Check that it is installed and on PATH.") from exc
+        except subprocess.SubprocessError as exc:
+            raise ValueError("FFprobe could not determine video duration.") from exc
         try:
             duration = float(out)
         except ValueError:
@@ -226,6 +224,26 @@ def find_pause_boundaries(
     return segments
 
 
+def run_ffmpeg_atomic(cmd: list[str], destination: Path) -> Path:
+    """Publish only a complete encode, keeping any existing output on failure."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".encode-") as tmp:
+        output = Path(tmp) / destination.name
+        try:
+            subprocess.run([*cmd, str(output)], check=True, capture_output=True, timeout=300)
+        except OSError as exc:
+            raise ValueError("Could not start FFmpeg. Check that it is installed and on PATH.") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError("FFmpeg timed out after five minutes.") from exc
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or b"").decode(errors="replace").strip()
+            raise ValueError(f"FFmpeg could not encode the video: {detail}") from exc
+        if not output.is_file() or output.stat().st_size == 0:
+            raise ValueError("FFmpeg produced no video.")
+        output.replace(destination)
+    return destination
+
+
 def export_clip_ffmpeg(
     source_video: Path,
     dest_clip: Path,
@@ -233,7 +251,6 @@ def export_clip_ffmpeg(
     end_sec: float,
 ) -> Path:
     """Cut a clean, keyframe-accurate MP4 clip for IRIS 5 indexing."""
-    dest_clip.parent.mkdir(parents=True, exist_ok=True)
     duration = max(0.2, end_sec - start_sec)
     cmd = [
         "ffmpeg",
@@ -257,10 +274,8 @@ def export_clip_ffmpeg(
         "-movflags",
         "+faststart",
         "-an",
-        str(dest_clip),
     ]
-    subprocess.run(cmd, check=True)
-    return dest_clip
+    return run_ffmpeg_atomic(cmd, dest_clip)
 
 
 def downsample_profile(motion_norm: np.ndarray, points: int = 120) -> list[float]:

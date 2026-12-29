@@ -1,6 +1,16 @@
 # SignSeek — Ctrl+F for Signed Video
 
-SignSeek makes American Sign Language (ASL) lectures, study notes, and community videos searchable by timestamp—whether you type a query or sign one on camera. It translates ASL into English text and jumps to the matching moment in the original signed video.
+## Judge quickstart
+
+Find a passage in a signed video and replay it in ASL. The four sample videos and their saved IRIS 5 results are included. No account, API key or seeding required.
+
+1. Extract the zip into a writable folder. Install **Python 3.11+** with pip and venv. For camera clips, file uploads and cropping, put FFmpeg and FFprobe on PATH.
+2. Open a terminal in the folder containing this README. Run **`.\run.bat`** on Windows or **`sh run.sh`** on macOS/Linux. First launch installs dependencies into `.venv` and normally needs internet. Later launches reuse it offline.
+3. Open **[http://127.0.0.1:8000](http://127.0.0.1:8000)**. Search for **social media**, jump to the CDC passage near 2:50, and try looping it at 0.75×. Stop the server with Ctrl+C.
+
+For an offline signed-search walkthrough, the saved translation of `sample_media/deaf_culture_acquisition_query.mp4` begins “Deaf culture, in the past, came from Deaf schools and Deaf clubs”. Paste those words into search and open *Introduction to Deaf Culture*. This replays the text retrieval step. Recognition of new signing requires a configured server and internet access. Edits persist in `data/library.json`.
+
+**Before sharing or reprocessing any sample footage**, verify signer consent or authorization for that use. See [media credits and clearance status](sample_media/LICENSES.md).
 
 ## Core Capabilities
 1. **Natural-Pause ASL Segmentation (Deterministic):** Analyzes frame-to-frame motion energy with OpenCV to detect natural signing pauses, cutting cut-point motion energy by **56.1%** vs. naive 10-second fixed chunking (`EVALUATION.md`). Used for uploaded videos and optional per-segment indexing.
@@ -31,51 +41,25 @@ These four videos were selected from seven ASL videos tested with live IRIS 5. `
 
 The bundled library contains 46 unchanged live IRIS 5 transcript segments. Recognition captures the main topics of these videos but is not word-for-word: some passages are condensed, paraphrased, or incorrect. Search scores measure retrieval over the stored transcripts, not translation accuracy. Across all initial and subsequent tests, including excluded videos, Sign-Speak reported **16.554 credits ($4.1385)**.
 
-## Quickstart
-
-Requires Python 3.11+ and FFmpeg (including `ffprobe`) for uploading and segmenting videos. The repository includes the indexed library, sample videos, and evaluation data, so no API key or seeding step is needed to browse and type searches.
-
-### Windows (PowerShell)
-
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m uvicorn signseek.app:app --host 127.0.0.1 --port 8000
-```
-
-If PowerShell prevents activation, skip activation and use `.\.venv\Scripts\python.exe` in place of `python`.
-
-### macOS and Linux
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-# Run locally on loopback
-uvicorn signseek.app:app --host 127.0.0.1 --port 8000
-```
-
-Open `http://127.0.0.1:8000` in your browser. Try searching for `American Sign Language`, `social media`, or `United Nations`.
-
-### Live Sign-Speak IRIS 5
+## Live Sign-Speak IRIS 5
 
 Set the API key before starting the server.
 
 ```powershell
 # Windows PowerShell
-$env:SIGN_SPEAK_API_KEY = "your-secret-key"
+$env:SIGN_SPEAK_API_KEY = "<your key>"
 ```
 
 ```bash
 # macOS and Linux
-export SIGN_SPEAK_API_KEY="your-secret-key"
+export SIGN_SPEAK_API_KEY="<your key>"
 ```
 
-This enables live signed search. To try it, upload `sample_media/deaf_culture_acquisition_query.mp4` through **Sign to Search**.
+Restart with the same launcher. Use only authorized footage. A new signed query can be an MP4, MOV or WebM clip up to 20 seconds and 100 MB. The included signed example has a saved result. A cache hit does not demonstrate fresh recognition.
 
-To index the library again, run `python scripts/index_live_iris5.py`. The bundled cache reuses completed results for the same video and model. New requests consume Sign-Speak credits. Use `--video <video-id>` to index only one video. The CDC video was indexed whole even though it is longer than 180 seconds; automatic reindexing preserves that whole-video mode for this video.
+For the Python commands below use `.venv/bin/python` on macOS/Linux or `.venv\Scripts\python.exe` on Windows. To index one video, run `python scripts/index_live_iris5.py --video <video-id>`. Omitting `--video` indexes the entire library. The cache matches the same bytes, model and exact hint. Changing the hint or crop may incur charges. The long CDC video retains whole-video indexing in auto mode.
+
+Reindexing preserves human corrections and their original times. If a new machine caption overlaps a correction, SignSeek omits that caption in full because it cannot reliably split its text. The CLI and the `X-SignSeek-Omitted-Captions` response header report the count. Per-segment indexing skips reviewed clips. Corrections spanning the entire video skip recognition. If another index finishes first, the stale request returns HTTP 409 and leaves the saved index intact.
 
 `python scripts/seed_samples.py` recreates the library with empty, unindexed segments. It refuses to overwrite live or corrected transcripts unless you pass `--force`.
 
@@ -116,3 +100,7 @@ The frontend rendering test uses Node.js 22+ and Chrome or Chromium and is skipp
 ## Media Licenses
 
 See `sample_media/LICENSES.md`.
+
+## Build a local release
+
+From a reviewed checkout, run `python scripts/package_release.py`. The script reads the **Git index**. Include new files in the index before building. It excludes the submission draft, demo script, filming plan, unstaged changes and untracked files. It rejects private paths and scans the archived bytes for common key and token patterns. Review the contents manually too. The local output is `dist/SignSeek.zip`. Nothing is uploaded. Test the extracted copy in a clean folder and resolve the [authorization checklist](sample_media/LICENSES.md) before distribution.

@@ -71,9 +71,11 @@ def test_concurrent_saves_use_unique_temporary_files(setup, monkeypatch):
     original = store_module.os.replace
 
     def track(src, dst):
+        # A Windows reader can temporarily block a replace. Count published files.
+        result = original(src, dst)
         with guard:
             names.append(str(src))
-        return original(src, dst)
+        return result
 
     monkeypatch.setattr(store_module.os, "replace", track)
 

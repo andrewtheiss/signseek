@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 IndexSource = Literal["iris5_live", "demo_sample", "human_corrected", "unindexed"]
@@ -20,6 +20,8 @@ class SegmentRecord(BaseModel):
     split_reason: Literal["natural_pause", "max_duration_fallback", "video_end", "iris_native"] = "natural_pause"
     clip_path: str | None = None
     transcript: str = ""
+    original_transcript: str | None = None
+    original_index_source: IndexSource | None = None
     reference_text: str | None = None
     confidence: float | None = None
     iris_job_id: str | None = None
@@ -86,6 +88,13 @@ class SignQueryResponse(BaseModel):
 
 class SegmentEditRequest(BaseModel):
     transcript: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("transcript")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Transcript cannot be blank.")
+        return value.strip()
 
 
 class TelemetryEntry(BaseModel):

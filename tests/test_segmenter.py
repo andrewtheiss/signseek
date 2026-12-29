@@ -1,6 +1,7 @@
 """Tests for deterministic natural-pause ASL video segmentation."""
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,7 @@ def test_find_pause_boundaries_synthetic_valleys() -> None:
 
 
 @pytest.mark.skipif(not SAMPLE_TRAVIS.exists(), reason="Sample ASL clip not present")
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="Requires FFmpeg")
 def test_segment_real_asl_clip_deterministic(tmp_path: Path) -> None:
     cfg = SegmentationConfig(min_segment_sec=5.0, max_segment_sec=16.0, export_clips=True)
     res1 = segment_asl_video("travis-test", SAMPLE_TRAVIS, tmp_path / "run1", cfg)

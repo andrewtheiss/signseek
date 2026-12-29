@@ -1,7 +1,7 @@
 """Index ASL videos in data/library.json live via Sign-Speak IRIS 5 (/v1).
 
 Supports both whole-video indexing (preserves full ASL discourse context + native IRIS timed segments;
-3 jobs for the 3 sample videos) and per-segment indexing (--mode segments).
+one job per video) and per-segment indexing (--mode segments).
 """
 from __future__ import annotations
 
@@ -13,15 +13,16 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from signseek.app import _index_video_live
+from signseek.app import IndexReport, _index_video_live
 from signseek.config import load_settings
 from signseek.iris_client import SignSpeakIrisClient
-from signseek.store import LibraryStore
+from signseek.store import IndexConflict, LibraryStore
+from signseek.validation import ALLOWED_MODELS
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default="iris.5.gaze")
+    parser.add_argument("--model", choices=sorted(ALLOWED_MODELS), default="iris.5.gaze")
     parser.add_argument("--mode", choices=["auto", "whole", "segments"], default="auto")
     parser.add_argument("--video", action="append", help="Index only this video ID; repeat to select several.")
     parser.add_argument("--crop", default=None, help="Normalized x,y,width,height signer region, or 'none' to clear it.")
@@ -48,16 +49,28 @@ def main() -> None:
         unknown = set(args.video) - {v.video_id for v in videos}
         if unknown:
             parser.error("Unknown video ID: " + ", ".join(sorted(unknown)))
-    for i, vid in enumerate(videos):
-        if args.video and vid.video_id not in args.video:
+    for video in videos:
+        if args.video and video.video_id not in args.video:
+            continue
+        vid = store.get(video.video_id)
+        if vid is None:
             continue
         print(f"\n=== Indexing {vid.video_id} ({vid.duration_sec:.1f}s) mode={args.mode} model={args.model} ===")
-        updated = _index_video_live(vid, iris, model=args.model, mode=args.mode, crop=args.crop)
-        videos[i] = updated
-        store.save_all(videos)
+        report = IndexReport()
+        try:
+            updated = _index_video_live(
+                vid, iris, model=args.model, mode=args.mode, crop=args.crop, store=store, report=report
+            )
+        except IndexConflict as exc:
+            raise SystemExit(str(exc)) from exc
+        if report.skipped:
+            print("  [skipped] No unreviewed material to index.")
+            continue
+        if report.omitted:
+            print(f"  [warning] Omitted {report.omitted} machine captions to preserve reviewed passages.")
         recognized = sum(1 for s in updated.segments if s.transcript.strip())
         if recognized:
-            print(f"  [ok] {updated.video_id}: {recognized} live IRIS 5 transcript segments saved.")
+            print(f"  [ok] {updated.video_id}: {recognized} transcript segments saved.")
         else:
             print(f"  [warning] {updated.video_id}: IRIS 5 completed but returned no transcript.")
 
