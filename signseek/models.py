@@ -82,11 +82,49 @@ class SignQueryResponse(BaseModel):
     recognized_text: str
     confidence: float | None = None
     model: str
-    mode: Literal["iris5_live", "demo_fallback"]
+    # "iris5_live": IRIS 5 ran a new job for this request.
+    # "iris5_saved": an earlier IRIS 5 result was replayed; nothing was sent or billed.
+    mode: Literal["iris5_live", "iris5_saved"]
     iris_job_id: str | None = None
+    # Time this request took. For "iris5_saved" this is not a recognition time.
     latency_ms: float
     search: SearchResponse
     note: str | None = None
+    # Only for "iris5_saved": when the result was recorded and how long it took then, if known.
+    saved_recorded_at: str | None = None
+    saved_latency_ms: float | None = None
+    # Only for "iris5_saved": who replayed it. "local" = this server's saved results, nothing
+    # was sent. "sign_speak" = the clip was sent, and Sign-Speak returned the job an earlier
+    # identical request created instead of running a new one.
+    saved_source: Literal["local", "sign_speak"] | None = None
+    example_id: str | None = None
+
+
+class SignedExample(BaseModel):
+    """A bundled signed query clip with a saved IRIS 5 result."""
+
+    id: str
+    label: str
+    description: str = ""
+    media_url: str
+    duration_sec: float | None = None
+    model: str
+    recorded_date: str | None = None
+    source_url: str | None = None
+    license_name: str = ""
+    attribution: str = ""
+
+
+class RealtimeSessionResponse(BaseModel):
+    """One-session credentials for the browser's WebRTC call. Never contains the secret key."""
+
+    client_secret: str
+    expires_at: int | None = None
+    calls_url: str
+    ice_servers: list[dict] = Field(default_factory=list)
+    model: str
+    interim_model: str | None = None
+    max_utterance_sec: float
 
 
 class SegmentEditRequest(BaseModel):

@@ -43,12 +43,22 @@
         <button id="nextMatchBtn" class="btn btn-icon" type="button" title="Next match (Enter or n)" disabled>&darr;</button>
       </div>
     </div>
+    <div id="exampleRow" class="example-row" role="group" aria-label="Example searches">
+      <span class="example-row-label">Try:</span>
+      <button type="button" class="chip" data-example-query="Deaf culture">Deaf culture</button>
+      <button type="button" class="chip" data-example-query="social media">social media</button>
+      <button type="button" class="chip" data-example-query="spell the alphabet">spell the alphabet</button>
+      <button type="button" class="chip" data-example-query="United Nations">United Nations</button>
+      <button type="button" class="chip" data-example-query="enough sleep">enough sleep</button>
+      <button id="trySignedExampleBtn" type="button" class="chip chip-signed hidden" title="Plays a sample signed clip and shows its saved IRIS 5 result. Nothing is sent.">&#9654; Try a signed example</button>
+    </div>
     <div id="signedQueryBanner" class="signed-banner hidden" role="status" aria-live="polite">
-      <span class="badge badge-live" id="signedQueryMode">IRIS 5 Signed Query</span>
-      <label for="signedQueryEdit" class="signed-edit-label">AI-recognized query (editable):</label>
+      <video id="signedQueryClip" class="signed-clip-thumb hidden" muted loop playsinline aria-label="The signed query clip"></video>
+      <span class="badge badge-live" id="signedQueryMode"></span>
+      <label for="signedQueryEdit" class="signed-edit-label">Recognized text (you can edit it):</label>
       <input id="signedQueryEdit" type="text" class="signed-edit-input" />
       <button id="applySignedQueryBtn" class="btn btn-primary btn-sm" type="button">Search</button>
-      <button id="resignQueryBtn" class="btn btn-accent btn-sm" type="button">Re-sign</button>
+      <button id="resignQueryBtn" class="btn btn-accent btn-sm" type="button">Sign again</button>
       <button id="dismissSignedBannerBtn" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
       <p id="signedQueryNote" class="signed-note hidden"></p>
     </div>
@@ -194,34 +204,52 @@
 
   <!-- Sign-to-Search Modal -->
   <div id="signModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="signModalTitle">
-    <div class="modal-card">
+    <div class="modal-card sign-modal-card">
       <div class="modal-header">
-        <h2 id="signModalTitle">Sign to Search</h2>
+        <h2 id="signModalTitle">Search by signing</h2>
         <button id="closeSignModalBtn" class="btn btn-ghost btn-sm" type="button">Close</button>
       </div>
-      <p class="muted">Record a short ASL query (2–8 seconds) or upload a short signed clip. <strong>Privacy notice:</strong> When live IRIS 5 is active, your query clip is sent to Sign-Speak's API for recognition (temporary local files are deleted immediately after search). You can always confirm, edit, or re-sign.</p>
+      <p id="signModalIntro" class="muted">Sign a short question or topic, up to <span id="signMaxSec">12</span> seconds. Your clip is sent to Sign-Speak IRIS 5 to be recognized, and SignSeek does not keep it. Closing this window while recording discards the clip.</p>
+      <p id="signModeNotice" class="sign-notice hidden" role="note"></p>
 
       <div class="webcam-wrap">
-        <video id="webcamPreview" autoplay muted playsinline></video>
+        <video id="webcamPreview" muted playsinline></video>
+        <div id="signStageLabel" class="sign-stage-label hidden"></div>
+        <div id="signCountdown" class="sign-countdown hidden" aria-hidden="true"></div>
         <canvas id="readinessCanvas" class="hidden" width="160" height="120"></canvas>
-        <div class="readiness-bar">
-          <span id="lightingBadge" class="badge badge-neutral">Lighting: Waiting…</span>
-          <span id="contrastBadge" class="badge badge-neutral">Clarity: Waiting…</span>
-          <span id="framingBadge" class="badge badge-neutral">Framing: Waiting…</span>
+        <div id="signProgress" class="sign-progress hidden" role="progressbar" aria-label="Recording time" aria-valuemin="0" aria-valuemax="12" aria-valuenow="0">
+          <div id="signProgressBar" class="sign-progress-bar"></div>
+          <span id="signProgressText" class="sign-progress-text"></span>
+        </div>
+        <div id="readinessBar" class="readiness-bar">
+          <span id="lightingBadge" class="badge badge-neutral">Lighting: waiting</span>
+          <span id="contrastBadge" class="badge badge-neutral">Contrast: waiting</span>
+          <span id="framingBadge" class="badge badge-neutral">Camera: off</span>
+          <span id="realtimeBadge" class="badge badge-neutral hidden"></span>
         </div>
       </div>
+      <p id="signInterimText" class="sign-interim hidden" aria-live="polite"></p>
 
-      <div class="modal-controls">
-        <button id="startCamBtn" class="btn btn-secondary" type="button">Enable Camera</button>
-        <button id="recordSignBtn" class="btn btn-accent" type="button" disabled>Start Recording</button>
-        <button id="stopSignBtn" class="btn btn-danger" type="button" disabled>Stop &amp; Search</button>
+      <div id="signCameraControls" class="modal-controls">
+        <button id="startCamBtn" class="btn btn-secondary" type="button">Turn on camera</button>
+        <button id="recordSignBtn" class="btn btn-accent" type="button" disabled>Start signing</button>
+        <button id="stopSignBtn" class="btn btn-danger" type="button" disabled>Stop and search</button>
+        <button id="cancelSignBtn" class="btn btn-ghost hidden" type="button">Cancel</button>
+        <button id="exampleResultsBtn" class="btn btn-primary hidden" type="button">See results</button>
       </div>
 
-      <div class="divider">or upload a short signed query clip (.mp4 / .webm)</div>
-      <form id="signUploadForm" class="inline-form">
-        <input id="signClipInput" type="file" accept="video/mp4,video/webm,video/quicktime" />
-        <button class="btn btn-primary btn-sm" type="submit">Search Clip</button>
-      </form>
+      <div id="signClipSection">
+        <div class="divider">or use a short video clip (.mp4 or .webm, 20 seconds or less)</div>
+        <form id="signUploadForm" class="inline-form">
+          <input id="signClipInput" type="file" accept="video/mp4,video/webm,video/quicktime" aria-label="Signed video clip" />
+          <button id="searchClipBtn" class="btn btn-primary btn-sm" type="submit">Search with clip</button>
+          <button id="liveClipBtn" class="btn btn-accent btn-sm hidden" type="button" title="Plays the clip into a live IRIS 5 session, the same way the camera is sent.">Recognize clip live</button>
+        </form>
+        <div class="sign-example-row">
+          <button id="modalSignedExampleBtn" class="btn btn-secondary btn-sm hidden" type="button">&#9654; Try a signed example</button>
+          <span id="modalSignedExampleHelp" class="muted hidden">Plays a sample clip and shows its saved IRIS 5 result. Nothing is sent.</span>
+        </div>
+      </div>
       <p id="signModalStatus" class="status-msg" aria-live="polite"></p>
     </div>
   </div>
@@ -282,5 +310,7 @@
   <script src="/static/editor.js"></script>
   <script src="/static/moments.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/realtime_client.js"></script>
+  <script src="/static/signed_search.js"></script>
 </body>
 </html>

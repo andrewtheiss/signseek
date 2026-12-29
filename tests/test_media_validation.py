@@ -84,7 +84,9 @@ def test_audio_only_rejected(tmp_path):
 @needs_probe
 @pytest.mark.parametrize("suffix", [".mp4", pytest.param(".webm", marks=needs_encoder)])
 def test_camera_container_controls_recognition_type(client, isolated_data, tmp_path, monkeypatch, suffix):
-    clip = CLIP
+    clip = tmp_path / "camera.mp4"
+    # Trailing bytes keep the container valid without matching the bundled saved example.
+    clip.write_bytes(CLIP.read_bytes() + b"\x00\x00\x00\x08free")
     if suffix == ".webm":
         clip = tmp_path / "stream.webm"
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x64:r=5:d=2",

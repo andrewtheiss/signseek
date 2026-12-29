@@ -1131,173 +1131,40 @@
     }
   });
 
-  function stopCamera() {
-    clearInterval(state.readinessTimer);
-    if (state.mediaStream) {
-      state.mediaStream.getTracks().forEach((t) => t.stop());
-      state.mediaStream = null;
-    }
-    els.webcamPreview.srcObject = null;
-    els.recordSignBtn.disabled = true;
-    els.stopSignBtn.disabled = true;
-  }
-
-  function startReadinessMonitor() {
-    const canvas = els.readinessCanvas;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    clearInterval(state.readinessTimer);
-    state.readinessTimer = setInterval(() => {
-      if (!els.webcamPreview.videoWidth) return;
-      ctx.drawImage(els.webcamPreview, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      let sum = 0;
-      let sumSq = 0;
-      const n = img.length / 4;
-      for (let i = 0; i < img.length; i += 4) {
-        const lum = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
-        sum += lum;
-        sumSq += lum * lum;
-      }
-      const mean = sum / n;
-      const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
-      const aspect = els.webcamPreview.videoWidth / els.webcamPreview.videoHeight;
-
-      if (mean < 55) {
-        els.lightingBadge.textContent = "Lighting: Too Dark";
-        els.lightingBadge.className = "badge badge-demo";
-      } else if (mean > 220) {
-        els.lightingBadge.textContent = "Lighting: Overexposed";
-        els.lightingBadge.className = "badge badge-demo";
-      } else {
-        els.lightingBadge.textContent = "Lighting: Good";
-        els.lightingBadge.className = "badge badge-live";
-      }
-
-      if (std < 22) {
-        els.contrastBadge.textContent = "Clarity: Low Contrast";
-        els.contrastBadge.className = "badge badge-demo";
-      } else {
-        els.contrastBadge.textContent = "Clarity: Sharp";
-        els.contrastBadge.className = "badge badge-live";
-      }
-
-      if (aspect >= 1.2) {
-        els.framingBadge.textContent = "Framing: Landscape OK";
-        els.framingBadge.className = "badge badge-live";
-      } else {
-        els.framingBadge.textContent = "Framing: Portrait (Landscape Recommended)";
-        els.framingBadge.className = "badge badge-demo";
-      }
-    }, 500);
-  }
-
-  async function submitSignedQueryBlob(blob, filename) {
-    els.signModalStatus.textContent = "Uploading → Translating signed query via IRIS 5…";
-    const fd = new FormData();
-    fd.append("file", blob, filename);
-    if (els.searchScope.value === "current" && state.activeVideo) {
-      fd.append("video_id", state.activeVideo.video_id);
-    }
-    const resp = await fetch("/api/search/sign", { method: "POST", body: fd });
-    const data = await resp.json();
-    if (!resp.ok) {
-      els.signModalStatus.textContent = data.detail || "Signed search failed.";
-      return;
-    }
-
+  // --- Bridge for static/signed_search.js -------------------------------------
+  // The camera dialog, signed-search banner, example chips and real-time client
+  // live in signed_search.js. It reaches the search UI only through this object.
+  function showExternalResults(query, searchRes, autoJump = true) {
     clearTimeout(searchDebounce);
     searchDebounce = null;
     ++searchSeq;
     inFlightSearchKey = null;
     pendingSearchJump = null;
-    completedSearchKey = searchKey(data.recognized_text);
-    stopCamera();
-    els.signModal.classList.add("hidden");
-    els.signedQueryBanner.classList.remove("hidden");
-    els.signedQueryEdit.value = data.recognized_text;
-    els.searchInput.value = data.recognized_text;
-    els.signedQueryMode.textContent = data.mode === "iris5_live" ? "Live IRIS 5 Query (" + data.model + ")" : "Demo Fallback Query";
-    els.signedQueryMode.className = "badge " + (data.mode === "iris5_live" ? "badge-live" : "badge-demo");
-    if (data.note) {
-      els.signedQueryNote.textContent = data.note;
-      els.signedQueryNote.classList.remove("hidden");
-    } else {
-      els.signedQueryNote.classList.add("hidden");
-    }
-
-    state.matches = data.search.matches || [];
-    state.searchFallback = Boolean(data.search && data.search.fallback);
+    els.searchInput.value = query;
+    completedSearchKey = searchKey(query);
+    state.matches = (searchRes && searchRes.matches) || [];
+    state.searchFallback = Boolean(searchRes && searchRes.fallback);
     state.activeMatchIndex = state.matches.length > 0 ? 0 : -1;
     updateMatchCounter();
     renderMatchPins();
     renderMatchesList();
     if (state.matches.length > 0) {
       switchTab("matches");
-      activateMatch(0);
+      if (autoJump) activateMatch(0);
     }
   }
 
-  els.openSignSearchBtn.addEventListener("click", () => {
-    els.signModalStatus.textContent = "";
-    els.signModal.classList.remove("hidden");
-  });
-  els.resignQueryBtn.addEventListener("click", () => {
-    els.signModalStatus.textContent = "";
-    els.signModal.classList.remove("hidden");
-  });
-  els.closeSignModalBtn.addEventListener("click", () => {
-    stopCamera();
-    els.signModal.classList.add("hidden");
-  });
-
-  els.startCamBtn.addEventListener("click", async () => {
-    try {
-      state.mediaStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
-      els.webcamPreview.srcObject = state.mediaStream;
-      els.recordSignBtn.disabled = false;
-      els.signModalStatus.textContent = "Camera ready. Position hands in frame and click Start Recording.";
-      startReadinessMonitor();
-    } catch (err) {
-      els.signModalStatus.textContent = "Camera unavailable: " + err.message + ". You can still upload a short signed clip below.";
-    }
-  });
-
-  els.recordSignBtn.addEventListener("click", () => {
-    if (!state.mediaStream) return;
-    state.recordedChunks = [];
-    state.recorder = new MediaRecorder(state.mediaStream);
-    state.recorder.ondataavailable = (e) => { if (e.data.size > 0) state.recordedChunks.push(e.data); };
-    state.recorder.onstop = () => {
-      const blob = new Blob(state.recordedChunks, { type: state.recorder.mimeType || "video/webm" });
-      submitSignedQueryBlob(blob, "signed_query.webm");
-    };
-    state.recorder.start();
-    els.recordSignBtn.disabled = true;
-    els.stopSignBtn.disabled = false;
-    els.signModalStatus.textContent = "Recording ASL query… Sign clearly, then click Stop & Search.";
-  });
-
-  els.stopSignBtn.addEventListener("click", () => {
-    if (state.recorder && state.recorder.state !== "inactive") {
-      state.recorder.stop();
-      els.stopSignBtn.disabled = true;
-    }
-  });
-
-  els.signUploadForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const f = els.signClipInput.files && els.signClipInput.files[0];
-    if (!f) return;
-    submitSignedQueryBlob(f, f.name);
-  });
-
-  els.applySignedQueryBtn.addEventListener("click", () => {
-    els.searchInput.value = els.signedQueryEdit.value;
-    runSearch(els.signedQueryEdit.value, true);
-  });
-  els.dismissSignedBannerBtn.addEventListener("click", () => {
-    els.signedQueryBanner.classList.add("hidden");
-  });
+  window.SignSeekApp = {
+    showExternalResults,
+    runSearch: (query, autoJump = true) => {
+      els.searchInput.value = query;
+      return runSearch(query, autoJump);
+    },
+    scopeVideoId: () => (els.searchScope.value === "current" && state.activeVideo ? state.activeVideo.video_id : null),
+    searchWholeLibrary: () => { els.searchScope.value = "all"; },
+    pausePlayer: () => els.videoPlayer.pause(),
+    showToast,
+  };
 
   els.openUploadBtn.addEventListener("click", () => {
     els.uploadStatus.textContent = "";

@@ -886,7 +886,7 @@ async function flush(n = 4) {
         recognized_text: "Deaf culture",
         confidence: 0.9,
         model: "iris.5.glance",
-        mode: "demo_fallback",
+        mode: "iris5_saved",
         iris_job_id: null,
         latency_ms: 10,
         search: {
@@ -1026,9 +1026,13 @@ async function flush(n = 4) {
   assert.ok(h.byId.get("matchesPane").querySelector(".fallback-banner"), "Typed fallback search should show banner");
 
   // Now signed search returns fallback=false -> banner MUST disappear!
+  // signed_search.js hands its results to the page through this bridge.
+  const signedSearch = async () => {
+    const data = await (await h.sandbox.fetch("/api/search/sign", { method: "POST" })).json();
+    h.win.SignSeekApp.showExternalResults(data.recognized_text, data.search, true);
+  };
   signFallbackFlag = false;
-  h.byId.get("signClipInput").files = [{ name: "q.webm" }];
-  h.byId.get("signUploadForm").requestSubmit();
+  await signedSearch();
   await flush();
   assert.strictEqual(
     h.byId.get("matchesPane").querySelector(".fallback-banner"),
@@ -1038,7 +1042,7 @@ async function flush(n = 4) {
 
   // Now signed search returns fallback=true -> banner MUST appear and counter says closest!
   signFallbackFlag = true;
-  h.byId.get("signUploadForm").requestSubmit();
+  await signedSearch();
   await flush();
   assert.ok(
     h.byId.get("matchesPane").querySelector(".fallback-banner"),

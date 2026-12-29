@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from signseek import store as store_module
+from signseek import signed_search
 from signseek.app import create_app
 from signseek.config import load_settings
 from signseek.moments import MomentStore, _moment_file_lock
@@ -171,14 +172,13 @@ def test_corrupt_moments_json_does_not_break_search(client_and_cfg) -> None:
 
     r_sign = client.post(
         "/api/search/sign",
-        files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},
-        data={"fallback_query": "Deaf culture"},
+        files={"file": ("query.mp4", (ROOT / "sample_media/deaf_culture_acquisition_query.mp4").read_bytes(), "video/mp4")},
     )
     assert r_sign.status_code == 200
     assert r_sign.json()["search"]["total_matches"] >= 1
 
 
-def test_signed_search_includes_saved_moments(client_and_cfg) -> None:
+def test_signed_search_includes_saved_moments(client_and_cfg, monkeypatch) -> None:
     client, _ = client_and_cfg
     created = client.post(
         "/api/moments",
@@ -189,10 +189,13 @@ def test_signed_search_includes_saved_moments(client_and_cfg) -> None:
         },
     ).json()
 
+    saved = signed_search.SavedResult(
+        text="xylophone-sign-note", confidence=None, model="iris.5.glance", job_id="job", recorded_at=None
+    )
+    monkeypatch.setattr(signed_search, "find_saved_result", lambda *a, **kw: saved)
     r_sign = client.post(
         "/api/search/sign",
         files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},
-        data={"fallback_query": "xylophone-sign-note"},
     )
     assert r_sign.status_code == 200
     search = r_sign.json()["search"]

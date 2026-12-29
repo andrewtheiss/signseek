@@ -55,7 +55,48 @@ $env:SIGN_SPEAK_API_KEY = "<your key>"
 export SIGN_SPEAK_API_KEY="<your key>"
 ```
 
-Restart with the same launcher. Use only authorized footage. A new signed query can be an MP4, MOV or WebM clip up to 20 seconds and 100 MB. The included signed example has a saved result. A cache hit does not demonstrate fresh recognition.
+Restart with the same launcher. This enables live signed search: open **Sign to Search**, turn on the camera, and sign a short question (up to 12 seconds), or choose a short clip. Use only authorized footage. A new signed query can be an MP4, MOV or WebM clip up to 20 seconds and 100 MB.
+
+### Signed search: live, saved, or refused
+
+Every signed-search result says where it came from.
+
+| Label | Meaning |
+| --- | --- |
+| **Live IRIS 5** | IRIS 5 recognized the clip just now (a new job; it uses credit). |
+| **Live IRIS 5 · real time** | Recognized just now over a live WebRTC session (see below). |
+| **Saved IRIS 5 result** | The same clip was recognized earlier and that result is replayed. No new recognition runs. The note under the label says whether anything was sent (see below). |
+
+- **Try a signed example** (under the search box) plays `sample_media/deaf_culture_acquisition_query.mp4` and shows its saved result from `data/signed_examples.json`. It works without an API key and never uses credit, even when a key is set.
+- Without an API key, a clip with no saved result is refused with a clear message (HTTP 503). SignSeek never substitutes a made-up query.
+- Uploading a clip that is already in `data/iris_cache.json` replays the saved result and sends nothing. For a new live recognition, use a clip that has not been recognized before, or the real-time path, which does not use the cache.
+- If the local cache is empty but Sign-Speak still has the job for the same clip, it returns that job (`Idempotent-Replayed: true`). SignSeek labels that **Saved** too, and the note says the clip was sent (`saved_source` is `sign_speak` in the API response, `local` otherwise).
+- If a real-time attempt fails and the regular request then returns a saved result, the note says that some of the clip may already have been sent.
+- `data/signed_examples.json` is generated from the real cached job by `python scripts/build_signed_examples.py`.
+
+### Real-time signed search (optional, off by default)
+
+Set `SIGNSEEK_REALTIME=1` (with `SIGN_SPEAK_API_KEY`) to recognize signing over Sign-Speak's real-time WebRTC API instead of uploading a recording. The server mints a one-session client secret with a fixed configuration; the browser streams the camera at about 640x480 directly to Sign-Speak, shows text while you sign, and shows the measured time from stopping to the final text. If the live session cannot start or the result does not arrive, the recording made alongside it is sent the regular way.
+
+The session is opened when the camera is turned on, so the first take starts quickly, but the camera picture is only sent while a take is being recorded. Until **Start signing** finishes its countdown, and again from **Stop and search** or **Cancel**, the call carries a switched-off copy of the camera track (black frames).
+
+Recognition runs at 15 fps by default because it was faster from stop to final text than 30 fps in live tests.
+
+**Recognize clip live** in the same dialog plays a chosen video clip into a live session, so someone who does not sign can demonstrate live recognition with a real signer's clip. The result is labeled as a chosen clip.
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| `SIGNSEEK_REALTIME` | off | `1` turns the feature on. `/api/status` reports `realtime_enabled` and `realtime_available`. |
+| `SIGNSEEK_REALTIME_MODEL` | `iris.5.glance` | Final text model. Must be an IRIS 5 model. |
+| `SIGNSEEK_REALTIME_INTERIM_MODEL` | `iris.5.glimpse` | Model for text shown while signing; `none` uses the final model. A session with two models is billed at the more expensive one. |
+| `SIGNSEEK_REALTIME_FPS` | `15` | Frame rate recognition runs at: `15` or `30`. |
+| `SIGNSEEK_REALTIME_MINTS_PER_MINUTE` / `_PER_HOUR` | `6` / `40` | Limits on new sessions. |
+| `SIGN_SPEAK_QUERY_POLL_INTERVAL_SEC` | `0.5` | How often a regular signed-search job is checked. |
+| `SIGNSEEK_QUERY_DOWNSCALE` | on | Uploaded query clips larger than 960 px on the long side are shrunk to 480 px high before a live request. |
+
+The secret key stays on the server, the client secret is never logged, and the browser cannot change the session settings. The client secret is only ever sent to the Sign-Speak API it was issued for, and error text from Sign-Speak is masked for credentials before it is shown or written to telemetry.
+
+Turn this on only where you trust everyone who can reach the server, such as your own computer. Anyone who can load the page can start live sessions billed to your key. The server limits how many sessions start, but it cannot limit how long one lasts. Before using it on a public host, give the key its own credit budget with the Sign-Speak admin API.
 
 For the Python commands below use `.venv/bin/python` on macOS/Linux or `.venv\Scripts\python.exe` on Windows. To index one video, run `python scripts/index_live_iris5.py --video <video-id>`. Omitting `--video` indexes the entire library. The cache matches the same bytes, model and exact hint. Changing the hint or crop may incur charges. The long CDC video retains whole-video indexing in auto mode.
 
@@ -95,7 +136,7 @@ By default, SignSeek sends the video title to IRIS 5 as the `hint` parameter, wh
 pytest -v
 ```
 
-The frontend rendering test uses Node.js 22+ and Chrome or Chromium and is skipped if they are unavailable.
+The frontend rendering test uses Node.js 22+ and Chrome or Chromium and is skipped if they are unavailable. The signed-search and real-time tests in `tests/js` use Node.js 18.15+ with mocks only (no browser, camera, network, or credit).
 
 ## Media Licenses
 

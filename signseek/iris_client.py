@@ -14,6 +14,7 @@ import base64
 import hashlib
 import json
 import mimetypes
+import re
 import time
 import warnings
 from dataclasses import dataclass
@@ -30,6 +31,25 @@ from .store import atomic_write_text, file_lock
 TERMINAL_JOB_STATUSES = {"completed", "failed", "canceled"}
 TERMINAL_FILE_STATUSES = {"ready", "rejected"}
 NO_RETRY_ERROR_CODES = {"insufficient_credits", "quota_exceeded", "invalid_api_key", "wrong_key_type"}
+
+# Sign-Speak credentials (secret keys, client secrets) all start with "s8k_".
+_CREDENTIAL_RE = re.compile(r"s8k_[A-Za-z0-9_\-]+")
+_BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]{20,}")
+
+
+def redact_secrets(text: str | None, *extra: str | None) -> str:
+    """Remove credentials from text that came from outside (an upstream error body).
+
+    An API may echo the key it was given. Such text is shown to users and
+    written to telemetry, so anything that looks like a credential is masked.
+    ``extra`` are exact values to mask as well, such as the configured key.
+    """
+    out = text or ""
+    for value in extra:
+        if value:
+            out = out.replace(value, "[redacted]")
+    out = _BEARER_RE.sub("Bearer [redacted]", out)
+    return _CREDENTIAL_RE.sub("[redacted]", out)
 
 
 def _cache_key(content_hash: str, hint: str | None) -> str:
@@ -57,6 +77,9 @@ class IrisTranslationResult:
     latency_ms: float
     raw_response: dict[str, Any]
     cached: bool = False
+    # True when Sign-Speak answered the create request with ``Idempotent-Replayed: true``:
+    # it returned the job an earlier identical request created and ran nothing new.
+    replayed: bool = False
 
 
 class SignSpeakIrisClient:
@@ -176,7 +199,9 @@ class SignSpeakIrisClient:
                     msg = err_obj.get("message") or msg
         except ValueError:
             pass
-        return code, msg
+        # The message ends up in HTTP responses and telemetry; never let it carry a credential.
+        code = redact_secrets(code) if isinstance(code, str) else None
+        return code, redact_secrets(msg if isinstance(msg, str) else str(msg))
 
     def _request_with_retry(
         self,
@@ -373,6 +398,7 @@ class SignSpeakIrisClient:
                     job = create_resp.json()
                     job_id = job["id"]
                     status = job.get("status", "queued")
+                    replayed = create_resp.headers.get("Idempotent-Replayed", "").strip().lower() == "true"
 
                     deadline = time.monotonic() + self.poll_timeout_sec
                     while status not in TERMINAL_JOB_STATUSES:
@@ -436,6 +462,7 @@ class SignSpeakIrisClient:
                         input_seconds=input_seconds,
                         latency_ms=elapsed_ms,
                         raw_response=job,
+                        replayed=replayed,
                     )
                 finally:
                     if uploaded_file_id:
