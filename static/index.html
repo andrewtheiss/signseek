@@ -12,12 +12,12 @@
       <div class="brand-mark" aria-hidden="true">SS</div>
       <div>
         <h1>SignSeek</h1>
-        <p class="subtitle">Ctrl+F for Signed Video · Visual-First ASL Indexing via IRIS 5</p>
+        <p class="subtitle">Search in ASL. Jump straight to the exact moment.</p>
       </div>
     </div>
 
     <div class="topbar-actions">
-      <span id="apiModeBadge" class="badge badge-demo" role="status" aria-live="polite">Checking API…</span>
+      <span id="apiModeBadge" class="badge badge-neutral" role="status" aria-live="polite">Checking status…</span>
       <button id="openUploadBtn" class="btn btn-secondary" type="button">+ Upload ASL Video</button>
       <button id="openSignSearchBtn" class="btn btn-accent" type="button">Sign to Search</button>
     </div>
@@ -30,7 +30,7 @@
       <input
         id="searchInput"
         type="search"
-        placeholder="Type a concept (e.g. Deaf culture, social media, American Sign Language) or click Sign to Search…"
+        placeholder="Search by topic or question (e.g. kids stressed, school, Deaf culture)…"
         autocomplete="off"
       />
       <select id="searchScope" aria-label="Search scope">
@@ -66,10 +66,11 @@
         <h3>Keyboard Shortcuts</h3>
         <dl>
           <div><dt><kbd>Ctrl+F</kbd> / <kbd>/</kbd></dt><dd>Focus search</dd></div>
-          <div><dt><kbd>Enter</kbd> / <kbd>n</kbd></dt><dd>Next match</dd></div>
-          <div><dt><kbd>Shift+Enter</kbd> / <kbd>p</kbd></dt><dd>Prev match</dd></div>
-          <div><dt><kbd>Space</kbd></dt><dd>Play / Pause</dd></div>
-          <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Prev / Next segment</dd></div>
+          <div><dt><kbd>Enter</kbd> / <kbd>n</kbd></dt><dd>Open top / next match</dd></div>
+          <div><dt><kbd>Shift+Enter</kbd> / <kbd>p</kbd></dt><dd>Previous match</dd></div>
+          <div><dt><kbd>Space</kbd></dt><dd>Play / Pause video</dd></div>
+          <div><dt><kbd>&larr;</kbd> / <kbd>&rarr;</kbd></dt><dd>Seek timeline (5s)</dd></div>
+          <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Prev / Next passage</dd></div>
         </dl>
       </div>
     </aside>
@@ -81,15 +82,8 @@
           <p id="activeVideoMeta" class="muted"></p>
         </div>
         <div class="video-header-actions">
-          <button id="indexIrisBtn" class="btn btn-primary btn-sm" type="button" title="Run live Sign-Speak IRIS 5 recognition">
-            Index with IRIS 5
-          </button>
-          <div class="export-group" role="group" aria-label="Export timestamped notes">
-            <a id="exportMd" class="btn btn-secondary btn-sm" href="#" download>Export .md</a>
-            <a id="exportJson" class="btn btn-secondary btn-sm" href="#" download>.json</a>
-            <a id="exportVtt" class="btn btn-secondary btn-sm" href="#" download>.vtt</a>
-            <a id="exportSrt" class="btn btn-secondary btn-sm" href="#" download>.srt</a>
-          </div>
+          <button id="saveMomentBtn" class="btn btn-secondary btn-sm" type="button" aria-expanded="false" aria-controls="saveMomentDrawer">&#9733; Save Moment</button>
+          <button id="shareLinkBtn" class="btn btn-secondary btn-sm" type="button" title="Copy a shareable link to this video and timestamp">Copy Link</button>
         </div>
       </div>
 
@@ -114,35 +108,85 @@
         </div>
       </div>
 
+      <div id="saveMomentDrawer" class="moment-drawer hidden" aria-label="Save a searchable moment">
+        <form id="saveMomentForm" class="moment-form">
+          <div class="moment-form-row">
+            <label class="moment-time-label">
+              Timestamp
+              <input id="momentTimeInput" type="text" placeholder="00:14" autocomplete="off" required />
+            </label>
+            <label class="moment-note-label">
+              Note (searchable — even if the AI missed it)
+              <input id="momentNoteInput" type="text" placeholder="e.g. Capital-D Deaf vs lowercase deaf explanation" maxlength="2000" required />
+            </label>
+          </div>
+          <p id="momentFormError" class="inline-edit-error hidden" role="alert"></p>
+          <div class="moment-form-actions">
+            <button type="submit" class="btn btn-primary btn-sm">Save Moment</button>
+            <button id="cancelMomentBtn" type="button" class="btn btn-ghost btn-sm">Cancel</button>
+          </div>
+        </form>
+      </div>
+
       <div class="timeline-card">
         <div class="timeline-header">
-          <span>Visual Timeline · Natural-Pause Segments &amp; Search Pins</span>
-          <span id="timelineLegend" class="muted">Click any segment or amber pin to jump (1.5s context pre-roll)</span>
+          <span>Video Timeline</span>
+          <span id="timelineLegend" class="muted">Click or use arrow keys to scrub · Amber pins show matches</span>
         </div>
-        <div id="timelineTrack" class="timeline-track" role="slider" aria-label="Visual video timeline" tabindex="0">
+        <div
+          id="timelineTrack"
+          class="timeline-track"
+          role="slider"
+          aria-label="Video timeline"
+          aria-valuemin="0"
+          aria-valuemax="0"
+          aria-valuenow="0"
+          aria-valuetext="00:00 of 00:00"
+          tabindex="0"
+        >
           <canvas id="motionCanvas" class="motion-canvas" width="900" height="56"></canvas>
           <div id="segmentBlocks" class="segment-blocks"></div>
           <div id="matchPins" class="match-pins"></div>
+          <div id="momentPins" class="moment-pins"></div>
           <div id="playhead" class="playhead"></div>
         </div>
       </div>
 
       <div id="licenseBar" class="license-bar"></div>
-      <details id="signerCropOptions" class="signer-crop-options">
-        <summary>Signer region for indexing (optional)</summary>
-        <label for="signerCropInput">Crop region: x, y, width, height (fractions from 0 to 1)</label>
-        <input id="signerCropInput" type="text" placeholder="0,0,0.6,1" aria-describedby="signerCropHelp" autocomplete="off">
-        <p id="signerCropHelp" class="muted">Only this region is sent to IRIS 5 when you click Index with IRIS 5. Include the signer's face and both hands throughout the video. Leave blank to send the full frame. Playback always shows the original video.</p>
+
+      <details id="advancedTools" class="advanced-tools">
+        <summary>Advanced &amp; Export Tools</summary>
+        <div class="advanced-tools-body">
+          <div class="advanced-row">
+            <button id="indexIrisBtn" class="btn btn-primary btn-sm" type="button" title="Run live Sign-Speak IRIS 5 recognition on this video">
+              Index with IRIS 5
+            </button>
+            <div class="export-group" role="group" aria-label="Export captions and notes">
+              <a id="exportMd" class="btn btn-secondary btn-sm" href="#" download>Study Notes (.md)</a>
+              <a id="exportVtt" class="btn btn-secondary btn-sm" href="#" download>Captions (.vtt)</a>
+              <a id="exportSrt" class="btn btn-secondary btn-sm" href="#" download>Subtitles (.srt)</a>
+              <a id="exportJson" class="btn btn-secondary btn-sm" href="#" download>Data (.json)</a>
+            </div>
+          </div>
+          <details id="signerCropOptions" class="signer-crop-options">
+            <summary>Signer region for indexing (optional)</summary>
+            <label for="signerCropInput">Crop region: x, y, width, height (fractions from 0 to 1)</label>
+            <input id="signerCropInput" type="text" placeholder="0,0,0.6,1" aria-describedby="signerCropHelp" autocomplete="off">
+            <p id="signerCropHelp" class="muted">Only this region is sent to IRIS 5 when indexing. Include the signer's face and both hands throughout the video. Leave blank to send the full frame. Playback always shows the original video.</p>
+          </details>
+        </div>
       </details>
     </section>
 
-    <aside class="inspector-column" aria-label="Search matches and indexed segments">
-      <div class="tabs" role="tablist">
-        <button id="tabSegments" class="tab active" role="tab" aria-selected="true" type="button">Segments</button>
-        <button id="tabMatches" class="tab" role="tab" aria-selected="false" type="button">Search Matches <span id="tabMatchCount" class="pill">0</span></button>
+    <aside class="inspector-column" aria-label="Transcript, search matches, and saved moments">
+      <div class="tabs" role="tablist" aria-label="Inspector views">
+        <button id="tabSegments" class="tab active" role="tab" aria-selected="true" aria-controls="segmentsPane" type="button">Transcript</button>
+        <button id="tabMatches" class="tab" role="tab" aria-selected="false" aria-controls="matchesPane" type="button">Matches <span id="tabMatchCount" class="pill">0</span></button>
+        <button id="tabMoments" class="tab" role="tab" aria-selected="false" aria-controls="momentsPane" type="button">Saved <span id="tabMomentCount" class="pill pill-moment">0</span></button>
       </div>
-      <div id="segmentsPane" class="pane"></div>
-      <div id="matchesPane" class="pane hidden"></div>
+      <div id="segmentsPane" class="pane" role="tabpanel" aria-labelledby="tabSegments"></div>
+      <div id="matchesPane" class="pane hidden" role="tabpanel" aria-labelledby="tabMatches"></div>
+      <div id="momentsPane" class="pane hidden" role="tabpanel" aria-labelledby="tabMoments"></div>
     </aside>
   </main>
 
@@ -200,16 +244,6 @@
           License / Consent Note
           <input id="uploadLicense" type="text" value="User Consented Upload" required />
         </label>
-        <div class="two-col">
-          <label>
-            Min Segment (sec)
-            <input id="uploadMinSec" type="number" min="2" max="15" step="0.5" value="4" />
-          </label>
-          <label>
-            Max Segment (sec)
-            <input id="uploadMaxSec" type="number" min="6" max="45" step="1" value="18" />
-          </label>
-        </div>
         <label>
           Video File (.mp4, .webm, .mov — max 100 MB)
           <input id="uploadFile" type="file" accept="video/*" required />
@@ -218,11 +252,24 @@
           <input id="uploadConsent" type="checkbox" required />
           I confirm all signers in this video consented to processing and indexing.
         </label>
-        <label class="checkbox-row">
-          <input id="uploadAutoIndex" type="checkbox" />
-          Automatically index with IRIS 5 (requires active Sign-Speak credits)
-        </label>
-        <button type="submit" class="btn btn-primary">Segment Video</button>
+        <details class="advanced-upload-options">
+          <summary>Advanced indexing options</summary>
+          <div class="two-col">
+            <label>
+              Min Segment (sec)
+              <input id="uploadMinSec" type="number" min="2" max="15" step="0.5" value="4" />
+            </label>
+            <label>
+              Max Segment (sec)
+              <input id="uploadMaxSec" type="number" min="6" max="45" step="1" value="18" />
+            </label>
+          </div>
+          <label class="checkbox-row">
+            <input id="uploadAutoIndex" type="checkbox" />
+            Automatically index with IRIS 5 (requires active Sign-Speak credits)
+          </label>
+        </details>
+        <button type="submit" class="btn btn-primary">Add Video</button>
         <p id="uploadStatus" class="status-msg" aria-live="polite"></p>
       </form>
     </div>
@@ -230,6 +277,8 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
+  <script src="/static/editor.js"></script>
+  <script src="/static/moments.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

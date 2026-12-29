@@ -164,7 +164,45 @@ def eval_angle2(videos) -> dict:
     negatives = []
     for q in bench["negative_queries"]:
         res = search_library(videos, q, limit=10)
-        negatives.append({"query": q, "total_matches": res.total_matches})
+        negatives.append({"query": q, "total_matches": res.total_matches, "fallback": res.fallback})
+
+    heldout_report = None
+    heldout_path = ROOT / "data" / "search_benchmark_heldout.json"
+    if heldout_path.exists():
+        heldout = json.loads(heldout_path.read_text(encoding="utf-8"))
+        h_rows, h_base_rows, h_latencies = [], [], []
+        h_fallback_used = 0
+        for item in heldout["queries"]:
+            q = item["query"]
+            relevant = {(r["video_id"], r["segment_index"]) for r in item["relevant"]}
+            t0 = time.perf_counter()
+            res = search_library(videos, q, limit=10)
+            h_latencies.append((time.perf_counter() - t0) * 1000.0)
+            if res.fallback:
+                h_fallback_used += 1
+            ranked = [(m.video_id, m.segment_index) for m in res.matches]
+            h_rows.append(_row(q, item["category"], relevant, ranked))
+            baseline = [
+                (v.video_id, s.segment_index)
+                for v in videos for s in v.segments
+                if q.lower() in s.transcript.lower()
+            ][:10]
+            h_base_rows.append(_row(q, item["category"], relevant, baseline))
+        h_negatives = []
+        for q in heldout.get("negative_queries", []):
+            res = search_library(videos, q, limit=10)
+            h_negatives.append({"query": q, "total_matches": res.total_matches, "fallback": res.fallback})
+        h_cats = list(dict.fromkeys(r["category"] for r in h_rows))
+        heldout_report = {
+            **_metrics(h_rows),
+            "by_category": {c: _metrics([r for r in h_rows if r["category"] == c]) for c in h_cats},
+            "literal_substring_baseline": _metrics(h_base_rows),
+            "fallback_queries": h_fallback_used,
+            "negative_queries": h_negatives,
+            "negative_queries_with_no_matches": sum(n["total_matches"] == 0 for n in h_negatives),
+            "median_search_ms": round(statistics.median(h_latencies), 3) if h_latencies else None,
+            "queries": h_rows,
+        }
 
     categories = list(dict.fromkeys(r["category"] for r in rows))
     return {
@@ -172,6 +210,7 @@ def eval_angle2(videos) -> dict:
         **_metrics(rows),
         "by_category": {c: _metrics([r for r in rows if r["category"] == c]) for c in categories},
         "literal_substring_baseline": _metrics(baseline_rows),
+        "heldout_benchmark": heldout_report,
         "legacy_demo_benchmark_on_current_library": _metrics(legacy_rows),
         "previous_live_benchmark_on_current_library": _metrics(previous_rows),
         "negative_queries": negatives,

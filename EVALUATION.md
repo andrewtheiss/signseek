@@ -43,31 +43,51 @@ The overall values average all cut points, so the longer CDC video contributes m
 
 ## Angle 2 — Search Retrieval on Live Transcripts
 
-The benchmark in `data/search_benchmark.json` contains 20 queries written for the rebuilt library before running those queries. It includes exact phrases, combined tokens, word stems, synonyms, paraphrases, and misspellings. Every stored segment was read, and each segment expressing the query's intended topic was labeled relevant. Four additional queries cover topics absent from the library.
+The frozen benchmark in `data/search_benchmark.json` contains 20 queries written on December 27, 2026 for the rebuilt library before running those queries. It includes exact phrases, combined tokens, word stems, synonyms, paraphrases, and misspellings. Every stored segment was read, and each segment expressing the query's intended topic was labeled relevant. Four additional queries cover topics absent from the library.
+
+On December 29, 2026, the offline lexical engine (`signseek/search_engine.py`) was upgraded with broader stopwords, stem-deduplicated query terms, IDF-weighted sublinear normalization for full-sentence queries, bigram boosts, expanded domain synonym groups, and a nearest-moment `fallback` pass for partial hits below the primary score floor.
 
 | Search | Queries | P@1 | Hit@3 | Recall@3 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| SignSeek | 20 | 90.0% (18/20) | 90.0% (18/20) | 85.0% | 0.9000 |
+| SignSeek (updated lexical engine) | 20 | 95.0% (19/20) | 100.0% (20/20) | 97.5% | 0.9750 |
+| SignSeek (Dec 27 baseline) | 20 | 90.0% (18/20) | 90.0% (18/20) | 85.0% | 0.9000 |
 | Literal substring baseline | 20 | 30.0% (6/20) | 30.0% (6/20) | 30.0% | 0.3000 |
 
 P@1: the first result is relevant. Hit@3: at least one of the first three results is relevant. Recall@3: average fraction of all relevant segments found in the first three results. MRR@10: average reciprocal rank of the first relevant result within the first ten, or zero if none. The baseline returns segments containing the literal query, in library order.
 
-| Category | Queries | P@1 | Recall@3 |
-| --- | ---: | ---: | ---: |
-| Exact | 5 | 100.0% | 100.0% |
-| Token | 4 | 100.0% | 100.0% |
-| Stem | 4 | 100.0% | 87.5% |
-| Synonym | 2 | 100.0% | 75.0% |
-| Paraphrase | 2 | 0.0% | 0.0% |
-| Fuzzy | 3 | 100.0% | 100.0% |
+| Category | Queries | P@1 | Hit@3 | Recall@3 |
+| --- | ---: | ---: | ---: | ---: |
+| Exact | 5 | 100.0% | 100.0% | 100.0% |
+| Token | 4 | 100.0% | 100.0% | 100.0% |
+| Stem | 4 | 100.0% | 100.0% | 100.0% |
+| Synonym | 2 | 100.0% | 100.0% | 75.0% |
+| Paraphrase | 2 | 50.0% | 100.0% | 100.0% |
+| Fuzzy | 3 | 100.0% | 100.0% | 100.0% |
 
-Both paraphrase queries failed: `kids` did not retrieve the segment about children and youth responding differently to stress, and `school` did not retrieve the segment about education. Search is lexical and only expands a small curated set of synonyms.
+Both previously failing paraphrase queries now retrieve relevant passages within the top 3: `school` ranks the education segment at #1, and `kids` ranks the stress-response segment at #2 (behind another segment that also discusses both "children" and "youth").
 
-All 4 negative queries returned no matches. Median local search time was 13.442 ms per query (one run per query).
+All 4 negative queries returned no matches (`total_matches = 0`, `fallback = false`). Median local search time was 1.842 ms per query (one run per query).
+
+### Held-out full-sentence and paraphrase set (`data/search_benchmark_heldout.json`)
+
+Because `data/search_benchmark.json` was visible while expanding stopwords and synonyms, a separate 12-query held-out set was written on December 29, 2026 to evaluate full-sentence questions (7), everyday paraphrases (4), and the bundled live IRIS 5 signed-query sentence (1), plus 3 out-of-corpus negative queries.
+
+| Search | Queries | P@1 | Hit@3 | Recall@3 | MRR@10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| SignSeek (held-out set) | 12 | 83.3% (10/12) | 100.0% (12/12) | 90.3% | 0.9167 |
+| Literal substring baseline (held-out set) | 12 | 0.0% (0/12) | 0.0% (0/12) | 0.0% | 0.0000 |
+
+| Held-out category | Queries | P@1 | Hit@3 | Recall@3 | MRR@10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Question | 7 | 71.4% | 100.0% | 88.1% | 0.8571 |
+| Paraphrase | 4 | 100.0% | 100.0% | 100.0% | 1.0000 |
+| Signed sentence | 1 | 100.0% | 100.0% | 66.7% | 1.0000 |
+
+All 3 held-out negative queries (`cooking pasta recipe`, `car engine oil change`, `stock market investing`) returned no matches (`total_matches = 0`, `fallback = false`). Median local search time on the held-out set was 5.390 ms per query.
 
 For continuity, the previous 15-query live-transcript benchmark was also run unchanged on the new library: 33.3% P@1, 30.0% Recall@3, and 0.3333 MRR@10. Most of its queries referred to videos that are no longer in the library. The still earlier placeholder-transcript benchmark scores 0% on the new library. These historical results are not comparable measures of improvement.
 
-**Limitations:** this is a small benchmark with 46 segments across four videos. Queries and relevance labels were written by one reviewer who had seen the stored transcripts, and the search engine was not tested with independent users. Relevance refers to the stored text, not necessarily to what was signed. The scores should not be compared directly with the previous library's scores because both the library and the queries changed.
+**Limitations:** both sets are small benchmarks over 46 segments across four videos. Queries and relevance labels were written by project reviewers who had seen the stored transcripts, and the search engine was not tested with independent users. Relevance refers to the stored text, not necessarily to what was signed. The scores should not be compared directly with the previous library's scores because both the library and the queries changed.
 
 ## Angle 3 — Live IRIS 5 Latency, Cost, and Transcript Coverage
 

@@ -26,6 +26,8 @@ class SegmentRecord(BaseModel):
     iris_model: str | None = None
     index_source: IndexSource = "unindexed"
     input_seconds_billed: float | None = None
+    original_transcript: str | None = None
+    original_index_source: IndexSource | None = None
 
 
 class VideoRecord(BaseModel):
@@ -62,7 +64,9 @@ class SearchMatch(BaseModel):
     transcript: str
     snippet_html: str
     confidence: float | None = None
-    index_source: IndexSource
+    index_source: IndexSource | Literal["saved_moment"]
+    source_kind: Literal["segment", "moment"] = "segment"
+    moment_id: str | None = None
 
 
 class SearchResponse(BaseModel):
@@ -71,6 +75,7 @@ class SearchResponse(BaseModel):
     total_matches: int
     video_id_filter: str | None = None
     matches: list[SearchMatch]
+    fallback: bool = False
 
 
 class SignQueryResponse(BaseModel):

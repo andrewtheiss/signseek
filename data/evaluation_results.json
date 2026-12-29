@@ -55,10 +55,10 @@
       "iris5_live"
     ],
     "num_queries": 20,
-    "precision_at_1": 0.9,
-    "hit_at_3": 0.9,
-    "recall_at_3": 0.85,
-    "mrr_at_10": 0.9,
+    "precision_at_1": 0.95,
+    "hit_at_3": 1.0,
+    "recall_at_3": 0.975,
+    "mrr_at_10": 0.975,
     "by_category": {
       "exact": {
         "num_queries": 5,
@@ -78,7 +78,7 @@
         "num_queries": 4,
         "precision_at_1": 1.0,
         "hit_at_3": 1.0,
-        "recall_at_3": 0.875,
+        "recall_at_3": 1.0,
         "mrr_at_10": 1.0
       },
       "synonym": {
@@ -90,10 +90,10 @@
       },
       "paraphrase": {
         "num_queries": 2,
-        "precision_at_1": 0.0,
-        "hit_at_3": 0.0,
-        "recall_at_3": 0.0,
-        "mrr_at_10": 0.0
+        "precision_at_1": 0.5,
+        "hit_at_3": 1.0,
+        "recall_at_3": 1.0,
+        "mrr_at_10": 0.75
       },
       "fuzzy": {
         "num_queries": 3,
@@ -109,6 +109,389 @@
       "hit_at_3": 0.3,
       "recall_at_3": 0.3,
       "mrr_at_10": 0.3
+    },
+    "heldout_benchmark": {
+      "num_queries": 12,
+      "precision_at_1": 0.8333,
+      "hit_at_3": 1.0,
+      "recall_at_3": 0.9028,
+      "mrr_at_10": 0.9167,
+      "by_category": {
+        "question": {
+          "num_queries": 7,
+          "precision_at_1": 0.7143,
+          "hit_at_3": 1.0,
+          "recall_at_3": 0.881,
+          "mrr_at_10": 0.8571
+        },
+        "paraphrase": {
+          "num_queries": 4,
+          "precision_at_1": 1.0,
+          "hit_at_3": 1.0,
+          "recall_at_3": 1.0,
+          "mrr_at_10": 1.0
+        },
+        "signed_sentence": {
+          "num_queries": 1,
+          "precision_at_1": 1.0,
+          "hit_at_3": 1.0,
+          "recall_at_3": 0.6667,
+          "mrr_at_10": 1.0
+        }
+      },
+      "literal_substring_baseline": {
+        "num_queries": 12,
+        "precision_at_1": 0.0,
+        "hit_at_3": 0.0,
+        "recall_at_3": 0.0,
+        "mrr_at_10": 0.0
+      },
+      "fallback_queries": 0,
+      "negative_queries": [
+        {
+          "query": "cooking pasta recipe",
+          "total_matches": 0,
+          "fallback": false
+        },
+        {
+          "query": "car engine oil change",
+          "total_matches": 0,
+          "fallback": false
+        },
+        {
+          "query": "stock market investing",
+          "total_matches": 0,
+          "fallback": false
+        }
+      ],
+      "negative_queries_with_no_matches": 3,
+      "median_search_ms": 5.39,
+      "queries": [
+        {
+          "query": "How do kids react when they feel stressed or anxious?",
+          "category": "question",
+          "relevant": [
+            [
+              "cdc-parents-supporting-children",
+              7
+            ],
+            [
+              "cdc-parents-supporting-children",
+              8
+            ],
+            [
+              "cdc-parents-supporting-children",
+              9
+            ]
+          ],
+          "top3": [
+            [
+              "cdc-parents-supporting-children",
+              20
+            ],
+            [
+              "cdc-parents-supporting-children",
+              8
+            ],
+            [
+              "cdc-parents-supporting-children",
+              7
+            ]
+          ],
+          "first_relevant_rank": 2,
+          "recall_at_3": 0.6666666666666666
+        },
+        {
+          "query": "What should parents limit on TV and online to help worried children?",
+          "category": "question",
+          "relevant": [
+            [
+              "cdc-parents-supporting-children",
+              20
+            ]
+          ],
+          "top3": [
+            [
+              "cdc-parents-supporting-children",
+              20
+            ],
+            [
+              "cdc-parents-supporting-children",
+              7
+            ],
+            [
+              "cdc-parents-supporting-children",
+              3
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "Why is school difficult for Deaf students when educators are hearing?",
+          "category": "question",
+          "relevant": [
+            [
+              "deaf-culture-intro",
+              3
+            ]
+          ],
+          "top3": [
+            [
+              "deaf-culture-intro",
+              3
+            ],
+            [
+              "travis-asl-alphabet",
+              2
+            ],
+            [
+              "deaf-culture-intro",
+              5
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "How can families stay in touch with grandparents and friends?",
+          "category": "question",
+          "relevant": [
+            [
+              "cdc-parents-supporting-children",
+              24
+            ]
+          ],
+          "top3": [
+            [
+              "cdc-parents-supporting-children",
+              24
+            ],
+            [
+              "deaf-culture-intro",
+              5
+            ],
+            [
+              "deaf-culture-intro",
+              4
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "healthy bedtime and meal habits",
+          "category": "paraphrase",
+          "relevant": [
+            [
+              "cdc-parents-supporting-children",
+              11
+            ],
+            [
+              "cdc-parents-supporting-children",
+              23
+            ]
+          ],
+          "top3": [
+            [
+              "cdc-parents-supporting-children",
+              11
+            ],
+            [
+              "cdc-parents-supporting-children",
+              23
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "trouble concentrating or bedwetting",
+          "category": "paraphrase",
+          "relevant": [
+            [
+              "cdc-parents-supporting-children",
+              10
+            ]
+          ],
+          "top3": [
+            [
+              "cdc-parents-supporting-children",
+              10
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "UN treaty protecting Deaf cultural identity",
+          "category": "paraphrase",
+          "relevant": [
+            [
+              "deaf-community",
+              5
+            ],
+            [
+              "deaf-community",
+              6
+            ]
+          ],
+          "top3": [
+            [
+              "deaf-community",
+              6
+            ],
+            [
+              "deaf-community",
+              5
+            ],
+            [
+              "deaf-culture-intro",
+              0
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "Deaf baby born into a hearing family",
+          "category": "paraphrase",
+          "relevant": [
+            [
+              "deaf-culture-intro",
+              5
+            ]
+          ],
+          "top3": [
+            [
+              "deaf-culture-intro",
+              5
+            ],
+            [
+              "travis-asl-alphabet",
+              2
+            ],
+            [
+              "deaf-culture-intro",
+              3
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "Should parents force a scared child to join activities?",
+          "category": "question",
+          "relevant": [
+            [
+              "cdc-parents-supporting-children",
+              13
+            ]
+          ],
+          "top3": [
+            [
+              "cdc-parents-supporting-children",
+              13
+            ],
+            [
+              "cdc-parents-supporting-children",
+              7
+            ],
+            [
+              "cdc-parents-supporting-children",
+              3
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "How do you fingerspell ABCs with one hand in ASL?",
+          "category": "question",
+          "relevant": [
+            [
+              "travis-asl-alphabet",
+              3
+            ]
+          ],
+          "top3": [
+            [
+              "travis-asl-alphabet",
+              3
+            ],
+            [
+              "travis-asl-alphabet",
+              6
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 1.0
+        },
+        {
+          "query": "Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture.",
+          "category": "signed_sentence",
+          "relevant": [
+            [
+              "deaf-community",
+              5
+            ],
+            [
+              "deaf-culture-intro",
+              0
+            ],
+            [
+              "deaf-culture-intro",
+              3
+            ]
+          ],
+          "top3": [
+            [
+              "deaf-culture-intro",
+              0
+            ],
+            [
+              "deaf-community",
+              2
+            ],
+            [
+              "deaf-community",
+              5
+            ]
+          ],
+          "first_relevant_rank": 1,
+          "recall_at_3": 0.6666666666666666
+        },
+        {
+          "query": "Can hearing people belong to and connect with the Deaf community?",
+          "category": "question",
+          "relevant": [
+            [
+              "deaf-community",
+              3
+            ],
+            [
+              "deaf-community",
+              4
+            ]
+          ],
+          "top3": [
+            [
+              "deaf-culture-intro",
+              5
+            ],
+            [
+              "deaf-community",
+              4
+            ],
+            [
+              "deaf-culture-intro",
+              1
+            ]
+          ],
+          "first_relevant_rank": 2,
+          "recall_at_3": 0.5
+        }
+      ]
     },
     "legacy_demo_benchmark_on_current_library": {
       "num_queries": 15,
@@ -127,23 +510,27 @@
     "negative_queries": [
       {
         "query": "chocolate cake",
-        "total_matches": 0
+        "total_matches": 0,
+        "fallback": false
       },
       {
         "query": "bicycle repair",
-        "total_matches": 0
+        "total_matches": 0,
+        "fallback": false
       },
       {
         "query": "lightning shelter",
-        "total_matches": 0
+        "total_matches": 0,
+        "fallback": false
       },
       {
         "query": "quantum computing",
-        "total_matches": 0
+        "total_matches": 0,
+        "fallback": false
       }
     ],
     "negative_queries_with_no_matches": 4,
-    "median_search_ms": 13.442,
+    "median_search_ms": 1.842,
     "queries": [
       {
         "query": "American Sign Language",
@@ -326,10 +713,14 @@
           [
             "cdc-parents-supporting-children",
             21
+          ],
+          [
+            "cdc-parents-supporting-children",
+            22
           ]
         ],
         "first_relevant_rank": 1,
-        "recall_at_3": 0.5
+        "recall_at_3": 1.0
       },
       {
         "query": "spelling",
@@ -344,6 +735,10 @@
           [
             "travis-asl-alphabet",
             3
+          ],
+          [
+            "travis-asl-alphabet",
+            6
           ]
         ],
         "first_relevant_rank": 1,
@@ -462,9 +857,22 @@
             8
           ]
         ],
-        "top3": [],
-        "first_relevant_rank": null,
-        "recall_at_3": 0.0
+        "top3": [
+          [
+            "cdc-parents-supporting-children",
+            1
+          ],
+          [
+            "cdc-parents-supporting-children",
+            8
+          ],
+          [
+            "deaf-culture-intro",
+            5
+          ]
+        ],
+        "first_relevant_rank": 2,
+        "recall_at_3": 1.0
       },
       {
         "query": "school",
@@ -475,9 +883,14 @@
             3
           ]
         ],
-        "top3": [],
-        "first_relevant_rank": null,
-        "recall_at_3": 0.0
+        "top3": [
+          [
+            "deaf-culture-intro",
+            3
+          ]
+        ],
+        "first_relevant_rank": 1,
+        "recall_at_3": 1.0
       },
       {
         "query": "traditons",

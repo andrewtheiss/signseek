@@ -6,6 +6,8 @@ __pycache__/
 data/uploads/
 data/clips/
 data/api_telemetry.jsonl
+data/moments.json
+data/.*.lock
 sample_media/*.webm
 sample_media/*.ogv
 .env.*
