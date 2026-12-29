@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import tempfile
@@ -26,12 +27,14 @@ from .models import (
     SignQueryResponse,
     VideoRecord,
 )
+from .moments import MomentCreateRequest, MomentStore, MomentUpdateRequest, SavedMoment
 from .preprocess import crop_pixels, crop_video
 from .search_engine import search_library
 from .segmenter import SegmentationConfig, segment_asl_video
-from .store import IndexConflict, LibraryStore, export_markdown_notes, export_srt, export_vtt, preserve_corrections
+from .store import IndexConflict, LibraryStore, export_markdown_notes, export_srt, export_vtt, file_lock, preserve_corrections
 from .validation import QUERY_FORMATS, inspect_query_clip, validate_model
 
+logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB cap
 
 
@@ -50,7 +53,7 @@ def _slugify(value: str) -> str:
 def _compute_api_state(iris: SignSpeakIrisClient, telemetry_path: Path) -> tuple[ApiState, str]:
     """Compute truthful API health state without burning paid inference credits."""
     if not iris.is_configured:
-        return "unconfigured", "Set SIGN_SPEAK_API_KEY to enable live IRIS 5 recognition."
+        return "unconfigured", "Offline library ready. Add a Sign-Speak API key to enable live recognition."
 
     last_entry: dict | None = None
     has_completed = False
@@ -69,21 +72,40 @@ def _compute_api_state(iris: SignSpeakIrisClient, telemetry_path: Path) -> tuple
     if last_entry:
         code = last_entry.get("error_code")
         status_code = last_entry.get("status_code")
+        http_err = status_code if isinstance(status_code, int) and status_code >= 400 else None
+        status = last_entry.get("status")
         if status_code == 402 or code == "insufficient_credits":
-            return "credits_exhausted", "API key authenticated, but account has 0.000 credits available (HTTP 402)."
+            return "credits_exhausted", "Sign-Speak account has no remaining credits."
         if code == "quota_exceeded":
-            return "quota_exhausted", "API key rolling 30-day input-seconds quota exceeded."
-        if last_entry.get("status") == "completed":
-            return "ready", "Verified live Sign-Speak IRIS 5 connection."
+            return "quota_exhausted", "Sign-Speak rolling 30-day usage quota has been reached."
+        if status == "completed":
+            return "ready", "Connected to Sign-Speak IRIS 5."
+        if (
+            status in {"error", "failed", "canceled"}
+            or bool(last_entry.get("error"))
+            or http_err is not None
+        ):
+            if code in {"invalid_api_key", "wrong_key_type", "missing_api_key"} or http_err in {401, 403}:
+                return "error", "Sign-Speak authentication failed. Check SIGN_SPEAK_API_KEY."
+            if code == "rate_limited" or http_err == 429:
+                return "error", "Sign-Speak rate limit reached (HTTP 429). Please retry shortly."
+            if status == "canceled":
+                return "error", "Last IRIS 5 request was canceled."
+            if http_err is not None and http_err >= 500:
+                return "error", f"Last IRIS 5 request failed (HTTP {http_err})."
+            if http_err is not None:
+                return "error", f"Last IRIS 5 request was rejected (HTTP {http_err})."
+            return "error", "Last IRIS 5 request failed."
 
     if has_completed:
-        return "ready", "Verified live Sign-Speak IRIS 5 connection."
-    return "unverified", "SIGN_SPEAK_API_KEY is set; no completed IRIS 5 translation yet."
+        return "ready", "Connected to Sign-Speak IRIS 5."
+    return "unverified", "Live Sign-Speak key configured; ready for first live request."
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or load_settings()
     store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
+    moment_store = MomentStore(cfg.data_dir / "moments.json")
     iris = SignSpeakIrisClient(
         api_key=cfg.sign_speak_api_key,
         base_url=cfg.sign_speak_base_url,
@@ -265,6 +287,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except CropError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    def _load_moments_for_search() -> list[SavedMoment]:
+        try:
+            return moment_store.load_all()
+        except (ValueError, OSError) as exc:
+            logger.warning("Could not load saved moments for search (%s); continuing without moments.", exc)
+            return []
+
     @app.patch("/api/videos/{video_id}/segments/{segment_id}", response_model=VideoRecord)
     def edit_segment_transcript(
         video_id: str,
@@ -277,6 +306,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.post("/api/videos/{video_id}/segments/{segment_id}/revert", response_model=VideoRecord)
+    def revert_segment_transcript(
+        video_id: str,
+        segment_id: str,
+    ) -> VideoRecord:
+        """Revert a human-corrected segment back to its recorded original transcript."""
+        with file_lock(store.library_path):
+            video = store.get(video_id)
+            if not video:
+                raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
+            found = False
+            new_segments: list[SegmentRecord] = []
+            for seg in video.segments:
+                if seg.segment_id == segment_id:
+                    found = True
+                    if seg.index_source != "human_corrected" or seg.original_transcript is None:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="This segment has no recorded original transcript to revert to.",
+                        )
+                    restored_text = seg.original_transcript
+                    restored_source = seg.original_index_source or "unindexed"
+                    new_segments.append(
+                        seg.model_copy(
+                            update={
+                                "transcript": restored_text,
+                                "index_source": restored_source,
+                                "original_transcript": None,
+                                "original_index_source": None,
+                            }
+                        )
+                    )
+                else:
+                    new_segments.append(seg)
+            if not found:
+                raise HTTPException(status_code=404, detail=f"Segment '{segment_id}' not found.")
+            updated = video.model_copy(update={"segments": new_segments})
+            return store.upsert(updated)
+
     @app.get("/api/search", response_model=SearchResponse)
     def search_videos(
         q: str = Query(..., min_length=1, description="Typed or signed search query"),
@@ -284,7 +352,64 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit: int = Query(default=30, ge=1, le=100),
     ) -> SearchResponse:
         videos = store.load_all()
-        return search_library(videos, q, video_id=video_id, limit=limit)
+        moments = _load_moments_for_search()
+        return search_library(videos, q, video_id=video_id, limit=limit, moments=moments)
+
+    @app.get("/api/moments", response_model=list[SavedMoment])
+    def list_moments(video_id: str | None = Query(default=None)) -> list[SavedMoment]:
+        return moment_store.load_all(video_id=video_id)
+
+    @app.post("/api/moments", response_model=SavedMoment)
+    def create_moment(body: MomentCreateRequest) -> SavedMoment:
+        video = store.get(body.video_id)
+        if not video:
+            raise HTTPException(status_code=404, detail=f"Video '{body.video_id}' not found.")
+        start_sec = min(max(0.0, float(body.start_sec)), video.duration_sec)
+        end_sec = None
+        if body.end_sec is not None:
+            end_sec = min(max(start_sec, float(body.end_sec)), video.duration_sec)
+        try:
+            return moment_store.create(
+                video_id=body.video_id,
+                start_sec=start_sec,
+                end_sec=end_sec,
+                note=body.note,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.patch("/api/moments/{moment_id}", response_model=SavedMoment)
+    def update_moment(moment_id: str, body: MomentUpdateRequest) -> SavedMoment:
+        existing = moment_store.get(moment_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail=f"Moment '{moment_id}' not found.")
+        video = store.get(existing.video_id)
+        max_dur = video.duration_sec if video else None
+        start_sec = body.start_sec
+        end_sec = body.end_sec
+        if start_sec is not None and max_dur is not None:
+            start_sec = min(max(0.0, float(start_sec)), max_dur)
+        if end_sec is not None and max_dur is not None:
+            floor = start_sec if start_sec is not None else existing.start_sec
+            end_sec = min(max(floor, float(end_sec)), max_dur)
+        try:
+            updated = moment_store.update(
+                moment_id,
+                note=body.note,
+                start_sec=start_sec,
+                end_sec=end_sec,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if not updated:
+            raise HTTPException(status_code=404, detail=f"Moment '{moment_id}' not found.")
+        return updated
+
+    @app.delete("/api/moments/{moment_id}")
+    def delete_moment(moment_id: str) -> dict:
+        if not moment_store.delete(moment_id):
+            raise HTTPException(status_code=404, detail=f"Moment '{moment_id}' not found.")
+        return {"deleted": True, "moment_id": moment_id}
 
     @app.post("/api/search/sign", response_model=SignQueryResponse)
     def search_by_signed_clip(
@@ -326,7 +451,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             tmp_clip, model=chosen_model, hint=hint, response_format="json",
                         )
                     recognized = res.text
-                    search_res = search_library(store.load_all(), recognized, video_id=video_id)
+                    search_res = search_library(
+                        store.load_all(), recognized, video_id=video_id, moments=_load_moments_for_search()
+                    )
                     return SignQueryResponse(
                         recognized_text=recognized,
                         confidence=res.confidence,
@@ -340,7 +467,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
             else:
                 demo_text = fallback_query.strip() or "Deaf culture"
-                search_res = search_library(store.load_all(), demo_text, video_id=video_id)
+                search_res = search_library(
+                    store.load_all(), demo_text, video_id=video_id, moments=_load_moments_for_search()
+                )
                 elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
                 return SignQueryResponse(
                     recognized_text=demo_text,

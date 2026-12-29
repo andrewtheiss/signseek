@@ -64,7 +64,9 @@ class SearchMatch(BaseModel):
     transcript: str
     snippet_html: str
     confidence: float | None = None
-    index_source: IndexSource
+    index_source: IndexSource | Literal["saved_moment"]
+    source_kind: Literal["segment", "moment"] = "segment"
+    moment_id: str | None = None
 
 
 class SearchResponse(BaseModel):
@@ -73,6 +75,7 @@ class SearchResponse(BaseModel):
     total_matches: int
     video_id_filter: str | None = None
     matches: list[SearchMatch]
+    fallback: bool = False
 
 
 class SignQueryResponse(BaseModel):

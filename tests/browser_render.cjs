@@ -18,6 +18,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/status") return json(fixture.status);
   if (url.pathname === "/api/videos") return json(fixture.videos);
   if (url.pathname === "/api/search") return json(fixture.matches);
+  if (url.pathname === "/api/moments") return json(fixture.moments || []);
   const file = url.pathname === "/" ? "index.html" :
     url.pathname.startsWith("/static/") ? path.basename(url.pathname) : null;
   if (file && fs.existsSync(path.join(staticDir, file))) {
