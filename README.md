@@ -12,6 +12,20 @@ For an offline signed-search walkthrough, click **Try a signed example** under t
 
 **Before sharing or reprocessing any sample footage**, verify signer consent or authorization for that use. See [media credits and clearance status](sample_media/LICENSES.md).
 
+### Sample video credits
+
+The sample ASL videos come from Wikimedia Commons and are open-licensed or US federal government public-domain works. Full provenance, conversion notes and clearance status are in [sample_media/LICENSES.md](sample_media/LICENSES.md).
+
+| File | Source | License | Attribution |
+| --- | --- | --- | --- |
+| `sample_media/travis_asl_demo.mp4` | [American Sign Language demo - Travis Dougherty](https://commons.wikimedia.org/wiki/File:American_Sign_Language_demo_-_Travis_Dougherty.ogv) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Travis Dougherty / Fuzheado via Wikimedia Commons |
+| `sample_media/deaf_culture_intro.mp4` | [Deaf culture intro](https://commons.wikimedia.org/wiki/File:Deaf_culture_intro.webm) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Tyler Hetu via Wikimedia Commons |
+| `sample_media/deaf_community.mp4` | [Deaf community 1](https://commons.wikimedia.org/wiki/File:Deaf_community_1.webm) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Tyler Hetu via Wikimedia Commons |
+| `sample_media/cdc_parents_supporting_children.mp4` | [ASL Video Series: Parents Supporting Children](https://commons.wikimedia.org/wiki/File:ASL_Video_Series-_Parents_Supporting_Children.webm) | Public domain (US federal government, 17 U.S.C. § 105) | Centers for Disease Control and Prevention (CDC) |
+| `sample_media/deaf_culture_acquisition_query.mp4` (signed-search example) | [Deaf culture Acquisition](https://commons.wikimedia.org/wiki/File:Deaf_culture_Acquisition.webm), first 10 seconds | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Tyler Hetu via Wikimedia Commons |
+
+The videos were converted to H.264 MP4 with FFmpeg (resized or trimmed in some cases). The Travis video and its converted copy remain under CC BY-SA 3.0.
+
 ## Core Capabilities
 1. **Natural-Pause ASL Segmentation (Deterministic):** Analyzes frame-to-frame motion energy with OpenCV to detect natural signing pauses, cutting cut-point motion energy by **56.1%** vs. naive 10-second fixed chunking (`EVALUATION.md`). Used for uploaded videos and optional per-segment indexing.
 2. **Sign-Speak IRIS 5 Integration (`/v1`):** Submits videos/clips to `POST https://api.sign-speak.com/v1/sign/translations` (`iris.5.gaze` for library indexing, `iris.5.glance` for signed queries) with content-hash caching, `Idempotency-Key`, fail-fast `402`/`quota_exceeded` handling, and cleanup of separately uploaded remote files. By default, new videos up to 180 seconds are indexed whole using IRIS 5's native timed segments. An optional signer-region crop sends only part of the frame for recognition.
