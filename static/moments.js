@@ -277,11 +277,25 @@
     if (!container) return;
     container.replaceChildren();
     if (!moments || moments.length === 0) {
+      const box = document.createElement("div");
+      box.className = "empty-state-box";
       const empty = document.createElement("p");
       empty.className = "muted empty-state";
       empty.textContent =
-        "No saved moments yet. Click Save Moment to bookmark any timestamp — including passages the AI missed — so you can find and share them anytime.";
-      container.appendChild(empty);
+        "No saved moments yet. Bookmark any timestamp — including passages the AI missed — so you can find and share them anytime.";
+      box.appendChild(empty);
+      if (handlers && handlers.onSaveNew) {
+        const actions = document.createElement("div");
+        actions.className = "empty-state-actions";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-primary btn-sm";
+        btn.textContent = "★ Save current moment";
+        btn.addEventListener("click", () => handlers.onSaveNew());
+        actions.appendChild(btn);
+        box.appendChild(actions);
+      }
+      container.appendChild(box);
       return;
     }
 
@@ -399,6 +413,9 @@
       els.momentFormError.classList.add("hidden");
       els.saveMomentDrawer.classList.remove("hidden");
       els.saveMomentBtn.setAttribute("aria-expanded", "true");
+      if (els.saveMomentDrawer.scrollIntoView) {
+        els.saveMomentDrawer.scrollIntoView({ block: "nearest" });
+      }
       els.momentNoteInput.focus();
     }
 

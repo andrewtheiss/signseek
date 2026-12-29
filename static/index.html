@@ -18,49 +18,66 @@
 
     <div class="topbar-actions">
       <span id="apiModeBadge" class="badge badge-neutral" role="status" aria-live="polite">Checking status…</span>
-      <button id="openUploadBtn" class="btn btn-secondary" type="button">+ Upload ASL Video</button>
-      <button id="openSignSearchBtn" class="btn btn-accent" type="button">Sign to Search</button>
+      <button id="openUploadBtn" class="btn btn-secondary btn-sm" type="button">+ Upload ASL Video</button>
     </div>
   </header>
 
   <section class="search-bar-wrap" aria-label="Search signed videos">
-    <div class="search-bar">
-      <label class="sr-only" for="searchInput">Search signed video transcripts</label>
-      <span class="search-kbd" aria-hidden="true">Ctrl+F</span>
-      <input
-        id="searchInput"
-        type="search"
-        placeholder="Search by topic or question (e.g. kids stressed, school, Deaf culture)…"
-        autocomplete="off"
-      />
-      <select id="searchScope" aria-label="Search scope">
-        <option value="current">Current Video</option>
-        <option value="all" selected>All Library Videos</option>
-      </select>
-      <div class="match-nav" aria-live="polite">
-        <span id="matchCounter" class="match-counter">0 matches</span>
-        <button id="prevMatchBtn" class="btn btn-icon" type="button" title="Previous match (Shift+Enter or p)" disabled>&uarr;</button>
-        <button id="nextMatchBtn" class="btn btn-icon" type="button" title="Next match (Enter or n)" disabled>&darr;</button>
+    <div class="search-hub-row">
+      <div class="search-bar">
+        <label class="sr-only" for="searchInput">Search signed video transcripts</label>
+        <span class="search-kbd" aria-hidden="true">Ctrl+F</span>
+        <input
+          id="searchInput"
+          type="search"
+          placeholder="Search by topic or question (e.g. kids stressed, school, Deaf culture)…"
+          autocomplete="off"
+        />
+        <button id="clearSearchBtn" class="btn btn-ghost btn-icon clear-search-btn hidden" type="button" aria-label="Clear search" title="Clear search">&times;</button>
+        <select id="searchScope" aria-label="Search scope">
+          <option value="current">Current Video</option>
+          <option value="all" selected>All Library Videos</option>
+        </select>
+        <div id="matchNav" class="match-nav is-idle" aria-live="polite">
+          <span id="matchCounter" class="match-counter">0 matches</span>
+          <button id="prevMatchBtn" class="btn btn-icon" type="button" title="Previous match (Shift+Enter or p)" aria-label="Previous match" disabled>&uarr;</button>
+          <button id="nextMatchBtn" class="btn btn-icon" type="button" title="Next match (Enter or n)" aria-label="Next match" disabled>&darr;</button>
+        </div>
       </div>
+      <button id="openSignSearchBtn" class="btn btn-accent sign-search-cta" type="button">Sign to Search</button>
     </div>
+
     <div id="exampleRow" class="example-row" role="group" aria-label="Example searches">
-      <span class="example-row-label">Try:</span>
-      <button type="button" class="chip" data-example-query="Deaf culture">Deaf culture</button>
-      <button type="button" class="chip" data-example-query="social media">social media</button>
-      <button type="button" class="chip" data-example-query="spell the alphabet">spell the alphabet</button>
-      <button type="button" class="chip" data-example-query="United Nations">United Nations</button>
-      <button type="button" class="chip" data-example-query="enough sleep">enough sleep</button>
+      <div class="example-chips">
+        <span class="example-row-label">Try:</span>
+        <button type="button" class="chip" data-example-query="Deaf culture">Deaf culture</button>
+        <button type="button" class="chip" data-example-query="social media">social media</button>
+        <button type="button" class="chip" data-example-query="spell the alphabet">spell the alphabet</button>
+        <button type="button" class="chip" data-example-query="United Nations">United Nations</button>
+        <button type="button" class="chip" data-example-query="enough sleep">enough sleep</button>
+      </div>
       <button id="trySignedExampleBtn" type="button" class="chip chip-signed hidden" title="Plays a sample signed clip and shows its saved IRIS 5 result. Nothing is sent.">&#9654; Try a signed example</button>
     </div>
+
     <div id="signedQueryBanner" class="signed-banner hidden" role="status" aria-live="polite">
       <video id="signedQueryClip" class="signed-clip-thumb hidden" muted loop playsinline aria-label="The signed query clip"></video>
-      <span class="badge badge-live" id="signedQueryMode"></span>
-      <label for="signedQueryEdit" class="signed-edit-label">Recognized text (you can edit it):</label>
-      <input id="signedQueryEdit" type="text" class="signed-edit-input" />
-      <button id="applySignedQueryBtn" class="btn btn-primary btn-sm" type="button">Search</button>
-      <button id="resignQueryBtn" class="btn btn-accent btn-sm" type="button">Sign again</button>
-      <button id="dismissSignedBannerBtn" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
-      <p id="signedQueryNote" class="signed-note hidden"></p>
+      <div class="signed-banner-body">
+        <div class="signed-banner-top">
+          <div class="signed-banner-meta">
+            <span class="badge badge-live" id="signedQueryMode"></span>
+            <label for="signedQueryEdit" class="signed-edit-label">Recognized text (edit to refine):</label>
+          </div>
+          <div class="signed-banner-actions">
+            <button id="resignQueryBtn" class="btn btn-secondary btn-sm" type="button">Sign again</button>
+            <button id="dismissSignedBannerBtn" class="btn btn-ghost btn-sm" type="button">Dismiss</button>
+          </div>
+        </div>
+        <div class="signed-banner-input-row">
+          <input id="signedQueryEdit" type="text" class="signed-edit-input" />
+          <button id="applySignedQueryBtn" class="btn btn-primary btn-sm" type="button">Search</button>
+        </div>
+        <p id="signedQueryNote" class="signed-note hidden"></p>
+      </div>
     </div>
   </section>
 
@@ -72,8 +89,8 @@
       </div>
       <ul id="videoList" class="video-list"></ul>
 
-      <div class="shortcuts-card">
-        <h3>Keyboard Shortcuts</h3>
+      <details class="shortcuts-card">
+        <summary>Keyboard Shortcuts</summary>
         <dl>
           <div><dt><kbd>Ctrl+F</kbd> / <kbd>/</kbd></dt><dd>Focus search</dd></div>
           <div><dt><kbd>Enter</kbd> / <kbd>n</kbd></dt><dd>Open top / next match</dd></div>
@@ -82,12 +99,12 @@
           <div><dt><kbd>&larr;</kbd> / <kbd>&rarr;</kbd></dt><dd>Seek timeline (5s)</dd></div>
           <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Prev / Next passage</dd></div>
         </dl>
-      </div>
+      </details>
     </aside>
 
     <section class="player-column" aria-label="Video player and visual timeline">
       <div class="video-header">
-        <div>
+        <div class="video-title-block">
           <h2 id="activeVideoTitle">Select a video</h2>
           <p id="activeVideoMeta" class="muted"></p>
         </div>
@@ -119,6 +136,10 @@
       </div>
 
       <div id="saveMomentDrawer" class="moment-drawer hidden" aria-label="Save a searchable moment">
+        <div class="moment-drawer-header">
+          <strong>Save a searchable moment</strong>
+          <span class="muted">Pinned on the timeline and included in search</span>
+        </div>
         <form id="saveMomentForm" class="moment-form">
           <div class="moment-form-row">
             <label class="moment-time-label">
@@ -141,7 +162,7 @@
       <div class="timeline-card">
         <div class="timeline-header">
           <span>Video Timeline</span>
-          <span id="timelineLegend" class="muted">Click or use arrow keys to scrub · Coral pins show matches</span>
+          <span id="timelineLegend" class="muted timeline-legend"><span class="legend-dot legend-dot-match" aria-hidden="true"></span> Match <span class="legend-dot legend-dot-moment" aria-hidden="true"></span> Saved &middot; Click or &larr;/&rarr; to scrub</span>
         </div>
         <div class="timeline-stage">
           <div
@@ -193,8 +214,8 @@
     <aside class="inspector-column" aria-label="Transcript, search matches, and saved moments">
       <div class="tabs" role="tablist" aria-label="Inspector views">
         <button id="tabSegments" class="tab active" role="tab" aria-selected="true" aria-controls="segmentsPane" type="button">Transcript</button>
-        <button id="tabMatches" class="tab" role="tab" aria-selected="false" aria-controls="matchesPane" type="button">Matches <span id="tabMatchCount" class="pill">0</span></button>
-        <button id="tabMoments" class="tab" role="tab" aria-selected="false" aria-controls="momentsPane" type="button">Saved <span id="tabMomentCount" class="pill pill-moment">0</span></button>
+        <button id="tabMatches" class="tab" role="tab" aria-selected="false" aria-controls="matchesPane" type="button">Matches <span id="tabMatchCount" class="pill pill-zero">0</span></button>
+        <button id="tabMoments" class="tab" role="tab" aria-selected="false" aria-controls="momentsPane" type="button">Saved <span id="tabMomentCount" class="pill pill-moment pill-zero">0</span></button>
       </div>
       <div id="segmentsPane" class="pane" role="tabpanel" aria-labelledby="tabSegments"></div>
       <div id="matchesPane" class="pane hidden" role="tabpanel" aria-labelledby="tabMatches"></div>
@@ -203,13 +224,13 @@
   </main>
 
   <!-- Sign-to-Search Modal -->
-  <div id="signModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="signModalTitle">
+  <div id="signModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="signModalTitle" data-live="false" data-phase="idle" data-has-example="false">
     <div class="modal-card sign-modal-card">
       <div class="modal-header">
         <h2 id="signModalTitle">Search by signing</h2>
         <button id="closeSignModalBtn" class="btn btn-ghost btn-sm" type="button">Close</button>
       </div>
-      <p id="signModalIntro" class="muted">Sign a short question or topic, up to <span id="signMaxSec">12</span> seconds. Your clip is sent to Sign-Speak IRIS 5 to be recognized, and SignSeek does not keep it. Closing this window while recording discards the clip.</p>
+      <p id="signModalIntro" class="muted modal-subtitle">Sign a short question or topic, up to <span id="signMaxSec">12</span> seconds. Sent to Sign-Speak IRIS 5 for recognition and never stored — closing while recording discards the clip.</p>
       <p id="signModeNotice" class="sign-notice hidden" role="note"></p>
 
       <div class="webcam-wrap">
@@ -231,23 +252,25 @@
       <p id="signInterimText" class="sign-interim hidden" aria-live="polite"></p>
 
       <div id="signCameraControls" class="modal-controls">
-        <button id="startCamBtn" class="btn btn-secondary" type="button">Turn on camera</button>
+        <button id="startCamBtn" class="btn btn-accent" type="button">Turn on camera</button>
         <button id="recordSignBtn" class="btn btn-accent" type="button" disabled>Start signing</button>
         <button id="stopSignBtn" class="btn btn-danger" type="button" disabled>Stop and search</button>
-        <button id="cancelSignBtn" class="btn btn-ghost hidden" type="button">Cancel</button>
         <button id="exampleResultsBtn" class="btn btn-primary hidden" type="button">See results</button>
+        <button id="cancelSignBtn" class="btn btn-ghost hidden" type="button">Cancel</button>
       </div>
 
-      <div id="signClipSection">
-        <div class="divider">or use a short video clip (.mp4 or .webm, 20 seconds or less)</div>
-        <form id="signUploadForm" class="inline-form">
-          <input id="signClipInput" type="file" accept="video/mp4,video/webm,video/quicktime" aria-label="Signed video clip" />
-          <button id="searchClipBtn" class="btn btn-primary btn-sm" type="submit">Search with clip</button>
-          <button id="liveClipBtn" class="btn btn-accent btn-sm hidden" type="button" title="Plays the clip into a live IRIS 5 session, the same way the camera is sent.">Recognize clip live</button>
-        </form>
+      <div id="signClipSection" class="sign-clip-section">
         <div class="sign-example-row">
           <button id="modalSignedExampleBtn" class="btn btn-secondary btn-sm hidden" type="button">&#9654; Try a signed example</button>
           <span id="modalSignedExampleHelp" class="muted hidden">Plays a sample clip and shows its saved IRIS 5 result. Nothing is sent.</span>
+        </div>
+        <div class="sign-clip-box">
+          <div class="divider">Or use a short video clip (.mp4 or .webm, 20 seconds or less)</div>
+          <form id="signUploadForm" class="inline-form">
+            <input id="signClipInput" type="file" accept="video/mp4,video/webm,video/quicktime" aria-label="Signed video clip" />
+            <button id="searchClipBtn" class="btn btn-secondary btn-sm" type="submit">Search with clip</button>
+            <button id="liveClipBtn" class="btn btn-accent btn-sm hidden" type="button" title="Plays the clip into a live IRIS 5 session, the same way the camera is sent.">Recognize clip live</button>
+          </form>
         </div>
       </div>
       <p id="signModalStatus" class="status-msg" aria-live="polite"></p>
@@ -258,13 +281,20 @@
   <div id="uploadModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="uploadModalTitle">Upload &amp; Segment Consented ASL Video</h2>
+        <div>
+          <h2 id="uploadModalTitle">Upload ASL Video</h2>
+          <p class="muted modal-subtitle">Add a consented ASL video to split it into searchable passages.</p>
+        </div>
         <button id="closeUploadModalBtn" class="btn btn-ghost btn-sm" type="button">Close</button>
       </div>
       <form id="uploadForm" class="stack-form">
         <label>
           Video Title
-          <input id="uploadTitle" type="text" placeholder="e.g. Week 3 ASL Physics Notes" required />
+          <input id="uploadTitle" type="text" placeholder="e.g. Week 3 ASL Physics Notes" data-autofocus required />
+        </label>
+        <label>
+          Video File (.mp4, .webm, .mov — max 100 MB)
+          <input id="uploadFile" type="file" accept="video/*" required />
         </label>
         <label>
           Description (optional)
@@ -273,10 +303,6 @@
         <label>
           License / Consent Note
           <input id="uploadLicense" type="text" value="User Consented Upload" required />
-        </label>
-        <label>
-          Video File (.mp4, .webm, .mov — max 100 MB)
-          <input id="uploadFile" type="file" accept="video/*" required />
         </label>
         <label class="checkbox-row">
           <input id="uploadConsent" type="checkbox" required />

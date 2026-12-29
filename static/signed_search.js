@@ -192,6 +192,7 @@
 
   function setPhase(phase) {
     s.phase = phase;
+    el.modal.setAttribute("data-phase", phase);
     const busy = BUSY.includes(phase);
     el.startCam.disabled = !(phase === "idle" && caps.live);
     el.record.disabled = !(phase === "camera" && caps.live);
@@ -221,6 +222,8 @@
 
   function applyCaps() {
     const hasExample = caps.examples.length > 0;
+    el.modal.setAttribute("data-live", caps.live ? "true" : "false");
+    el.modal.setAttribute("data-has-example", hasExample ? "true" : "false");
     show(el.tryExample, hasExample);
     show(el.modalExample, hasExample);
     show(el.modalExampleHelp, hasExample);
@@ -1196,7 +1199,16 @@
   el.record.addEventListener("click", onRecordClick);
   el.stop.addEventListener("click", finishTake);
   el.cancel.addEventListener("click", () => cancelActive(true));
+  function syncClipButtonEmphasis() {
+    const hasFile = Boolean(el.clipInput && el.clipInput.files && el.clipInput.files.length);
+    if (el.searchClip) {
+      el.searchClip.classList.toggle("btn-primary", hasFile);
+      el.searchClip.classList.toggle("btn-secondary", !hasFile);
+    }
+  }
+
   el.form.addEventListener("submit", onClipSubmit);
+  el.clipInput.addEventListener("change", syncClipButtonEmphasis);
   el.liveClip.addEventListener("click", onLiveClip);
   el.modalExample.addEventListener("click", () => runExample(el.modalExample));
   el.tryExample.addEventListener("click", () => runExample(el.tryExample));

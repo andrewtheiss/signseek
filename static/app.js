@@ -51,7 +51,9 @@
     momentFormError: document.getElementById("momentFormError"),
     cancelMomentBtn: document.getElementById("cancelMomentBtn"),
     searchInput: document.getElementById("searchInput"),
+    clearSearchBtn: document.getElementById("clearSearchBtn"),
     searchScope: document.getElementById("searchScope"),
+    matchNav: document.getElementById("matchNav"),
     matchCounter: document.getElementById("matchCounter"),
     prevMatchBtn: document.getElementById("prevMatchBtn"),
     nextMatchBtn: document.getElementById("nextMatchBtn"),
@@ -180,6 +182,8 @@
       renderApiBadge(statusRes);
       renderLibrary();
       renderMomentsViews();
+      renderMatchesList();
+      syncSearchBarChrome();
       if (!applyDeepLink(window.location) && state.videos.length > 0) {
         selectVideo(state.videos[0].video_id);
       }
@@ -190,6 +194,44 @@
     }
   }
 
+  function syncSearchBarChrome() {
+    const hasQuery = Boolean(els.searchInput && els.searchInput.value && els.searchInput.value.trim());
+    if (els.clearSearchBtn) {
+      els.clearSearchBtn.classList.toggle("hidden", !els.searchInput.value);
+    }
+    if (els.matchNav) {
+      els.matchNav.classList.toggle("is-idle", !hasQuery && state.matches.length === 0);
+    }
+    if (els.tabMatchCount) {
+      els.tabMatchCount.classList.toggle("pill-zero", state.matches.length === 0);
+    }
+    if (els.tabMomentCount) {
+      els.tabMomentCount.classList.toggle("pill-zero", state.moments.length === 0);
+    }
+  }
+
+  function updateLibraryMatchCounts() {
+    if (!els.videoList || !els.videoList.querySelectorAll) return;
+    const counts = new Map();
+    for (const m of state.matches) {
+      counts.set(m.video_id, (counts.get(m.video_id) || 0) + 1);
+    }
+    const items = els.videoList.querySelectorAll(".video-item");
+    for (const li of items) {
+      const pill = li.querySelector ? li.querySelector(".video-match-pill") : null;
+      if (!pill) continue;
+      const vid = li.dataset ? li.dataset.videoId : "";
+      const c = counts.get(vid) || 0;
+      if (c > 0) {
+        pill.textContent = c + (c === 1 ? " match" : " matches");
+        pill.classList.remove("hidden");
+      } else {
+        pill.textContent = "";
+        pill.classList.add("hidden");
+      }
+    }
+  }
+
   function renderLibrary() {
     els.libraryCount.textContent = state.videos.length + " video" + (state.videos.length === 1 ? "" : "s");
     els.videoList.replaceChildren();
@@ -197,6 +239,7 @@
       const li = document.createElement("li");
       const isActive = Boolean(state.activeVideo && state.activeVideo.video_id === v.video_id);
       li.className = "video-item" + (isActive ? " active" : "");
+      li.dataset.videoId = v.video_id;
       li.tabIndex = 0;
       li.setAttribute("role", "button");
       if (isActive) li.setAttribute("aria-current", "true");
@@ -212,6 +255,13 @@
       countSpan.textContent = fmtTime(v.duration_sec) + " · " + n + " passage" + (n === 1 ? "" : "s");
       metaDiv.appendChild(countSpan);
 
+      const badgesWrap = document.createElement("span");
+      badgesWrap.className = "video-item-badges";
+
+      const matchPill = document.createElement("span");
+      matchPill.className = "badge badge-match-count video-match-pill hidden";
+      badgesWrap.appendChild(matchPill);
+
       const editedCount = v.segments.filter((s) => s.index_source === "human_corrected").length;
       const hasDemoSample = v.index_source === "demo_sample" || v.segments.some((s) => s.index_source === "demo_sample");
       if (editedCount > 0) {
@@ -219,20 +269,21 @@
         const badgeEl = document.createElement("span");
         badgeEl.className = "badge " + lbl.cls;
         badgeEl.textContent = lbl.text;
-        metaDiv.appendChild(badgeEl);
+        badgesWrap.appendChild(badgeEl);
       } else if (hasDemoSample) {
         const lbl = sourceLabel("demo_sample");
         const badgeEl = document.createElement("span");
         badgeEl.className = "badge " + lbl.cls;
         badgeEl.textContent = lbl.text;
-        metaDiv.appendChild(badgeEl);
+        badgesWrap.appendChild(badgeEl);
       } else if (v.index_source === "unindexed") {
         const lbl = sourceLabel("unindexed");
         const badgeEl = document.createElement("span");
         badgeEl.className = "badge " + lbl.cls;
         badgeEl.textContent = lbl.text;
-        metaDiv.appendChild(badgeEl);
+        badgesWrap.appendChild(badgeEl);
       }
+      metaDiv.appendChild(badgesWrap);
 
       li.append(titleDiv, metaDiv);
       li.addEventListener("click", () => selectVideo(v.video_id));
@@ -244,6 +295,7 @@
       });
       els.videoList.appendChild(li);
     }
+    updateLibraryMatchCounts();
   }
 
   function updateTimelineAria(cur, dur) {
@@ -466,6 +518,12 @@
 
   function renderSegmentsList(vid) {
     els.segmentsPane.replaceChildren();
+    if (vid.segments.length > 0) {
+      const guide = document.createElement("div");
+      guide.className = "pane-guide";
+      guide.textContent = "Click a timestamp to jump · Edit to correct a passage";
+      els.segmentsPane.appendChild(guide);
+    }
     for (const seg of vid.segments) {
       const card = document.createElement("div");
       card.className = "seg-card";
@@ -585,6 +643,7 @@
     if (!window.SignSeekMoments) return;
     if (els.tabMomentCount) {
       els.tabMomentCount.textContent = String(state.moments.length);
+      els.tabMomentCount.classList.toggle("pill-zero", state.moments.length === 0);
     }
     window.SignSeekMoments.renderMomentPins(
       els.momentPins,
@@ -604,6 +663,9 @@
       {
         fmtTime,
         showToast,
+        onSaveNew: () => {
+          if (els.saveMomentBtn) els.saveMomentBtn.click();
+        },
         onJump: (mom) => {
           const endSec = mom.end_sec || (mom.start_sec + 6.0);
           jumpTo(mom.video_id, Math.max(0, mom.start_sec - 1.5), endSec);
@@ -661,26 +723,88 @@
   function renderMatchesList() {
     els.matchesPane.replaceChildren();
     els.tabMatchCount.textContent = String(state.matches.length);
+    syncSearchBarChrome();
+    updateLibraryMatchCounts();
     if (state.matches.length === 0) {
+      const box = document.createElement("div");
+      box.className = "empty-state-box";
       const p = document.createElement("p");
       p.className = "muted empty-state";
-      p.textContent = els.searchInput.value.trim()
-        ? "No matching passages found. Try simpler words, search all library videos, or save a moment for something the AI missed."
-        : "Type a topic or question above, or click Sign to Search.";
-      els.matchesPane.appendChild(p);
-      if (els.searchScope.value === "current" && els.searchInput.value.trim()) {
-        const widenBtn = document.createElement("button");
-        widenBtn.type = "button";
-        widenBtn.className = "btn btn-secondary btn-sm";
-        widenBtn.textContent = "Search all library videos";
-        widenBtn.addEventListener("click", () => {
-          els.searchScope.value = "all";
-          runSearch(els.searchInput.value, false);
-        });
-        els.matchesPane.appendChild(widenBtn);
+      const hasQuery = Boolean(els.searchInput.value.trim());
+      p.textContent = hasQuery
+        ? "No matching passages found. Try simpler words, widen your scope, or save a moment for something the AI missed."
+        : "Type a topic or question in the search bar, or sign your query in ASL to jump straight to matching moments.";
+      box.appendChild(p);
+
+      const actions = document.createElement("div");
+      actions.className = "empty-state-actions";
+      if (hasQuery) {
+        if (els.searchScope.value === "current") {
+          const widenBtn = document.createElement("button");
+          widenBtn.type = "button";
+          widenBtn.className = "btn btn-primary btn-sm";
+          widenBtn.textContent = "Search all library videos";
+          widenBtn.addEventListener("click", () => {
+            els.searchScope.value = "all";
+            runSearch(els.searchInput.value, false);
+          });
+          actions.appendChild(widenBtn);
+        }
+        const clearBtn = document.createElement("button");
+        clearBtn.type = "button";
+        clearBtn.className = "btn btn-secondary btn-sm";
+        clearBtn.textContent = "Clear search";
+        clearBtn.addEventListener("click", () => clearCurrentSearch());
+        actions.appendChild(clearBtn);
+
+        if (els.saveMomentBtn) {
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.className = "btn btn-ghost btn-sm";
+          saveBtn.textContent = "★ Save a moment";
+          saveBtn.addEventListener("click", () => els.saveMomentBtn.click());
+          actions.appendChild(saveBtn);
+        }
+      } else {
+        const focusBtn = document.createElement("button");
+        focusBtn.type = "button";
+        focusBtn.className = "btn btn-primary btn-sm";
+        focusBtn.textContent = "Focus search";
+        focusBtn.addEventListener("click", () => els.searchInput.focus());
+        actions.appendChild(focusBtn);
+
+        if (els.openSignSearchBtn) {
+          const signBtn = document.createElement("button");
+          signBtn.type = "button";
+          signBtn.className = "btn btn-accent btn-sm";
+          signBtn.textContent = "Sign to Search";
+          signBtn.addEventListener("click", () => els.openSignSearchBtn.click());
+          actions.appendChild(signBtn);
+        }
       }
+      box.appendChild(actions);
+      els.matchesPane.appendChild(box);
       return;
     }
+
+    const guide = document.createElement("div");
+    guide.className = "pane-guide";
+    const guideText = document.createElement("span");
+    if (state.activeMatchIndex < 0) {
+      guideText.textContent = "Click a match or press Enter to jump";
+      guide.appendChild(guideText);
+      const jumpFirstBtn = document.createElement("button");
+      jumpFirstBtn.type = "button";
+      jumpFirstBtn.className = "btn btn-ghost btn-sm pane-guide-action";
+      jumpFirstBtn.textContent = "Jump to #1";
+      jumpFirstBtn.addEventListener("click", () => activateMatch(0));
+      guide.appendChild(jumpFirstBtn);
+    } else {
+      guideText.textContent =
+        "Match " + (state.activeMatchIndex + 1) + " of " + state.matches.length + " · Click any match or use ↑ ↓";
+      guide.appendChild(guideText);
+    }
+    els.matchesPane.appendChild(guide);
 
     if (state.searchFallback) {
       const banner = document.createElement("div");
@@ -788,6 +912,7 @@
       const suffix = state.searchFallback ? " closest" : "";
       els.matchCounter.textContent = (state.activeMatchIndex + 1) + " / " + n + suffix;
     }
+    syncSearchBarChrome();
   }
 
   function activateMatch(idx) {
@@ -1035,10 +1160,23 @@
     });
   });
 
+  function clearCurrentSearch() {
+    els.searchInput.value = "";
+    if (els.signedQueryBanner && !els.signedQueryBanner.classList.contains("hidden") && els.dismissSignedBannerBtn) {
+      els.dismissSignedBannerBtn.click();
+    }
+    runSearch("", false);
+    els.searchInput.focus();
+  }
+
   els.searchInput.addEventListener("input", () => {
+    syncSearchBarChrome();
     clearTimeout(searchDebounce);
     searchDebounce = setTimeout(() => runSearch(els.searchInput.value, false), 140);
   });
+  if (els.clearSearchBtn) {
+    els.clearSearchBtn.addEventListener("click", () => clearCurrentSearch());
+  }
   els.searchScope.addEventListener("change", () => runSearch(els.searchInput.value, false));
 
   els.nextMatchBtn.addEventListener("click", () => {
@@ -1296,6 +1434,11 @@
         openers.set(modal, prev);
       }
       if (prev && modal.contains(prev)) return; // the dialog already chose its own starting focus
+      const auto = modal.querySelector ? modal.querySelector("[data-autofocus]") : null;
+      if (auto && !auto.disabled && isVisible(auto)) {
+        auto.focus();
+        return;
+      }
       const focusables = getFocusable(modal);
       if (focusables.length > 0) {
         focusables[0].focus();
