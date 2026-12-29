@@ -24,12 +24,17 @@ from typing import Any
 import httpx
 
 from .models import TelemetryEntry
-from .store import atomic_write_text
+from .store import atomic_write_text, file_lock
 
 
 TERMINAL_JOB_STATUSES = {"completed", "failed", "canceled"}
 TERMINAL_FILE_STATUSES = {"ready", "rejected"}
 NO_RETRY_ERROR_CODES = {"insufficient_credits", "quota_exceeded", "invalid_api_key", "wrong_key_type"}
+
+
+def _cache_key(content_hash: str, hint: str | None) -> str:
+    # Retain the original bytes+model digest so even archived clips can be rekeyed.
+    return hashlib.sha256(f"{content_hash}:{hint or ''}".encode("utf-8")).hexdigest()
 
 
 class SignSpeakError(RuntimeError):
@@ -105,17 +110,46 @@ class SignSpeakIrisClient:
         if not self.cache_path or not self.cache_path.exists():
             return {}
         try:
-            return json.loads(self.cache_path.read_text(encoding="utf-8"))
-        except (ValueError, OSError):
-            return {}
+            with file_lock(self.cache_path):
+                cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+                if not isinstance(cache, dict):
+                    raise ValueError("Expected a cache object.")
+                return cache
+        except (OSError, ValueError) as exc:
+            # Treating an unreadable cache as empty risks billing again and
+            # overwriting the only local copy of prior completed jobs.
+            raise SignSpeakError("Cannot read the translation cache. Check iris_cache.json.") from exc
 
     def _save_cache_entry(self, key: str, job: dict[str, Any]) -> None:
         if not self.cache_path:
             return
-        cache = self._load_cache()
-        cache[key] = job
-        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(self.cache_path, json.dumps(cache, indent=2))
+        with file_lock(self.cache_path):
+            cache = self._load_cache()
+            cache[key] = job
+            atomic_write_text(self.cache_path, json.dumps(cache, indent=2))
+
+    def lookup_cached(
+        self, clip_path: Path, *, model: str, hint: str | None = None
+    ) -> IrisTranslationResult | None:
+        """Look up the exact translation without credentials or network access."""
+        content_hash = hashlib.sha256(clip_path.read_bytes() + model.encode("utf-8")).hexdigest()
+        return self._cached_result(_cache_key(content_hash, hint), model)
+
+    def _cached_result(self, key: str, model: str) -> IrisTranslationResult | None:
+        job = self._load_cache().get(key)
+        if not isinstance(job, dict) or job.get("status") != "completed":
+            return None
+        return IrisTranslationResult(
+            job_id=job["id"],
+            model=job.get("model") or model,
+            text=(job.get("text") or "").strip(),
+            confidence=job.get("confidence"),
+            segments=job.get("segments") or [],
+            input_seconds=(job.get("usage") or {}).get("input_seconds"),
+            latency_ms=0.0,
+            raw_response=job,
+            cached=True,
+        )
 
     @staticmethod
     def _parse_error(resp: httpx.Response) -> tuple[str | None, str]:
@@ -271,23 +305,12 @@ class SignSpeakIrisClient:
         raw_bytes = clip_path.read_bytes()
         clip_bytes = len(raw_bytes)
         content_hash = hashlib.sha256(raw_bytes + model.encode("utf-8")).hexdigest()
-        idempotency_key = f"signseek-{content_hash[:32]}"
+        cache_key = _cache_key(content_hash, hint)
 
         if use_cache:
-            cached_job = self._load_cache().get(content_hash)
-            if isinstance(cached_job, dict) and cached_job.get("status") == "completed":
-                usage = cached_job.get("usage") or {}
-                return IrisTranslationResult(
-                    job_id=cached_job["id"],
-                    model=cached_job.get("model") or model,
-                    text=(cached_job.get("text") or "").strip(),
-                    confidence=cached_job.get("confidence"),
-                    segments=cached_job.get("segments") or [],
-                    input_seconds=usage.get("input_seconds"),
-                    latency_ms=0.0,
-                    raw_response=cached_job,
-                    cached=True,
-                )
+            cached = self._cached_result(cache_key, model)
+            if cached is not None:
+                return cached
 
         mime_type = mimetypes.guess_type(str(clip_path))[0] or "video/mp4"
         job_id: str | None = None
@@ -376,7 +399,7 @@ class SignSpeakIrisClient:
                         )
                         raise SignSpeakError(f"IRIS 5 job {job_id} did not complete ({status}): {err_detail}")
 
-                    self._save_cache_entry(content_hash, job)
+                    self._save_cache_entry(cache_key, job)
                     self._record_telemetry(
                         TelemetryEntry(
                             timestamp=datetime.now(timezone.utc).isoformat(),

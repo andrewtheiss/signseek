@@ -40,7 +40,7 @@ def test_ui_status_search_edit_and_exports(monkeypatch) -> None:
 
     r_sign = client.post(
         "/api/search/sign",
-        files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},
+        files={"file": ("query.mp4", (ROOT / "sample_media/deaf_culture_acquisition_query.mp4").read_bytes(), "video/mp4")},
         data={"fallback_query": "American Sign Language"},
     )
     assert r_sign.status_code == 200

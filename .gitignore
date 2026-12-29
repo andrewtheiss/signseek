@@ -11,3 +11,5 @@ sample_media/*.ogv
 .env.*
 intellect4-sprint/
 *.tmp
+*.json.lock
+/dist/

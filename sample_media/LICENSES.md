@@ -1,5 +1,11 @@
 # Sample ASL Media Licenses & Provenance
 
+## Signer authorization is pending verification
+
+The [hackathon rules, §4](https://www.sign-speak.com/hackathon/rules) require consent or authorization from the people whose ASL video or personal data the project uses. This file records copyright provenance only. It does not establish that authorization for any of the four library videos or the separate signed-search excerpt.
+
+Before further API processing, distribution, demo recording or submission, document the basis for each person's authorization, including the intended uses under the [Sign-Speak customer terms](https://www.sign-speak.com/legal/customer). Keep private records outside the download. Remove or replace uncleared footage, review related outputs, and update the library, cache, evidence, credits and demo together. Retain attribution, change notices and applicable ShareAlike terms for any authorized copies.
+
 All sample ASL videos included in `sample_media/` are open-licensed or US federal government public-domain works. Sources and licenses were checked on Wikimedia Commons on December 27, 2026.
 
 ## Demo library

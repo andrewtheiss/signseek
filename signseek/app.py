@@ -28,9 +28,17 @@ from .models import (
 from .preprocess import crop_pixels, crop_video
 from .search_engine import search_library
 from .segmenter import SegmentationConfig, segment_asl_video
-from .store import LibraryStore, export_markdown_notes, export_srt, export_vtt
+from .store import LibraryStore, export_markdown_notes, export_srt, export_vtt, preserve_corrections
+from .validation import QUERY_FORMATS, validate_model, validate_query_clip
 
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB cap
+
+
+def _request_model(model: str, default: str) -> str:
+    try:
+        return validate_model(model, default)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _slugify(value: str) -> str:
@@ -160,6 +168,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> VideoRecord:
         if not consent_confirmed:
             raise HTTPException(status_code=400, detail="Signer consent confirmation is required before uploading ASL video.")
+        chosen_model = _request_model(model, cfg.default_model)
         if not file.filename:
             raise HTTPException(status_code=400, detail="Missing filename.")
         ext = Path(file.filename).suffix.lower() or ".mp4"
@@ -214,7 +223,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
         if auto_index and iris.is_configured:
-            record = _index_video_live(record, iris, model=model or cfg.default_model)
+            record = _index_video_live(record, iris, model=chosen_model)
 
         return store.upsert(record)
 
@@ -229,21 +238,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         video = store.get(video_id)
         if not video:
             raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
+        chosen_model = _request_model(model, cfg.default_model)
         if not iris.is_configured:
             raise HTTPException(
                 status_code=503,
                 detail="SIGN_SPEAK_API_KEY is not set. Set SIGN_SPEAK_API_KEY in the server environment to run live IRIS 5 indexing.",
             )
-        chosen_model = model.strip() or cfg.default_model
         try:
-            updated = _index_video_live(video, iris, model=chosen_model, hint=hint.strip() or None, mode=mode, crop=crop)
+            return _index_video_live(
+                video, iris, model=chosen_model, hint=hint.strip() or None, mode=mode, crop=crop, store=store
+            )
         except SignSpeakError as exc:
             raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, LookupError) as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except CropError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return store.upsert(updated)
 
     @app.patch("/api/videos/{video_id}/segments/{segment_id}", response_model=VideoRecord)
     def edit_segment_transcript(
@@ -252,29 +262,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         body: SegmentEditRequest,
     ) -> VideoRecord:
         """Allow Deaf signers or educators to correct an AI-generated translation inline."""
-        video = store.get(video_id)
-        if not video:
-            raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
-        found = False
-        new_segments: list[SegmentRecord] = []
-        for seg in video.segments:
-            if seg.segment_id == segment_id:
-                found = True
-                new_segments.append(
-                    seg.model_copy(
-                        update={
-                            "reference_text": seg.reference_text or seg.transcript,
-                            "transcript": body.transcript.strip(),
-                            "index_source": "human_corrected",
-                        }
-                    )
-                )
-            else:
-                new_segments.append(seg)
-        if not found:
-            raise HTTPException(status_code=404, detail=f"Segment '{segment_id}' not found.")
-        updated = video.model_copy(update={"segments": new_segments})
-        return store.upsert(updated)
+        try:
+            return store.edit_transcript(video_id, segment_id, body.transcript)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/search", response_model=SearchResponse)
     def search_videos(
@@ -294,8 +285,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> SignQueryResponse:
         """Accept a short webcam or uploaded ASL query clip, recognize via IRIS 5, and search."""
         started = time.monotonic()
-        ext = Path(file.filename or "query.webm").suffix.lower() or ".webm"
-        tmp_clip = cfg.uploads_dir / f"query_{uuid.uuid4().hex[:8]}{ext}"
+        chosen_model = _request_model(model, cfg.query_model)
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in QUERY_FORMATS:
+            raise HTTPException(status_code=422, detail="Choose an MP4, MOV or WebM video.")
+        tmp_clip = cfg.uploads_dir / f"query_{uuid.uuid4().hex}{ext}"
         try:
             with tmp_clip.open("wb") as out:
                 written = 0
@@ -305,7 +299,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         raise HTTPException(status_code=413, detail="Signed query clip exceeds 100 MB limit.")
                     out.write(chunk)
 
-            chosen_model = model.strip() or cfg.query_model
+            try:
+                validate_query_clip(tmp_clip, file.filename or "")
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
             if iris.is_configured:
                 try:
                     res = iris.translate_video_file(
@@ -424,14 +421,22 @@ def _index_video_live(
     hint: str | None = None,
     mode: Literal["auto", "whole", "segments"] = "auto",
     crop: str | None = None,
+    store: LibraryStore | None = None,
 ) -> VideoRecord:
     """Index a video, optionally cropping to a saved or newly supplied signer region."""
     chosen = video.signer_crop if crop is None else crop.strip()
     if chosen and chosen.lower() == "none":
         chosen = None
+
+    def recognize(client) -> VideoRecord:
+        result = _index_video_media(video, client, model=model, hint=hint, mode=mode, store=store)
+        result = result.model_copy(update={"signer_crop": chosen or None})
+        if store is not None:
+            return store.commit_index(video, result)
+        return result
+
     if not chosen:
-        updated = _index_video_media(video, iris, model=model, hint=hint, mode=mode)
-        return updated.model_copy(update={"signer_crop": None})
+        return recognize(iris)
     try:
         full_path = Path(video.video_path)
         if not full_path.exists():
@@ -445,8 +450,7 @@ def _index_video_live(
         raise CropError(str(exc)) from exc
     with tempfile.TemporaryDirectory(prefix="signseek-crop-") as tmp:
         cropped = _CroppedIris(iris, chosen, Path(tmp))
-        updated = _index_video_media(video, cropped, model=model, hint=hint, mode=mode)  # type: ignore[arg-type]
-    return updated.model_copy(update={"signer_crop": chosen})
+        return recognize(cropped)
 
 
 def _index_video_media(
@@ -456,15 +460,17 @@ def _index_video_media(
     model: str,
     hint: str | None = None,
     mode: Literal["auto", "whole", "segments"] = "auto",
+    store: LibraryStore | None = None,
 ) -> VideoRecord:
     """Index video atomically via IRIS 5 (whole-video native timed segments for <=180s or per-segment)."""
     # Keep using whole-video indexing for a long video that was previously indexed whole,
     # so reindexing reuses its cached result instead of submitting many new segments.
+    unreviewed = [s for s in video.segments if s.index_source != "human_corrected"]
     previously_whole = (
         video.duration_sec > 180.0
-        and bool(video.segments)
-        and all(s.split_reason == "iris_native" for s in video.segments)
-        and len({s.iris_job_id for s in video.segments}) == 1
+        and bool(unreviewed)
+        and all(s.split_reason == "iris_native" for s in unreviewed)
+        and len({s.iris_job_id for s in unreviewed}) == 1
     )
     use_whole = mode == "whole" or (mode == "auto" and (video.duration_sec <= 180.0 or previously_whole))
     full_path = Path(video.video_path)
@@ -520,12 +526,15 @@ def _index_video_media(
                     input_seconds_billed=res.input_seconds,
                 )
             ]
-        return video.model_copy(update={"segments": native_segs, "index_source": "iris5_live"})
+        indexed = video.model_copy(update={"segments": native_segs, "index_source": "iris5_live"})
+        return preserve_corrections(video, indexed) if store is None else indexed
 
     if use_whole:
         raise FileNotFoundError(f"Video file not found: {full_path}")
 
-    missing = [seg.segment_id for seg in video.segments if not seg.clip_path or not Path(seg.clip_path).exists()]
+    missing = [
+        seg.segment_id for seg in unreviewed if not seg.clip_path or not Path(seg.clip_path).is_file()
+    ]
     if missing:
         raise FileNotFoundError(
             f"Segment clips are missing ({len(missing)}). Use --mode whole or regenerate the clips before per-segment indexing."
@@ -533,6 +542,17 @@ def _index_video_media(
 
     updated_segments: list[SegmentRecord] = []
     for seg in video.segments:
+        if store is not None:
+            # A later clip may have been reviewed while an earlier request ran.
+            current = store.get(video.video_id)
+            latest = next((s for s in current.segments if s.segment_id == seg.segment_id), None) if current else None
+            if latest is None:
+                raise LookupError("Segment changed while indexing. Reload the video.")
+            if latest.index_source == "human_corrected":
+                seg = latest
+        if seg.index_source == "human_corrected":
+            updated_segments.append(seg)
+            continue
         clip_path = Path(seg.clip_path) if seg.clip_path else None
         if not clip_path or not clip_path.exists():
             raise FileNotFoundError(f"Segment clip not found for {seg.segment_id}.")

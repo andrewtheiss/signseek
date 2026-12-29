@@ -5,6 +5,8 @@ import json
 import os
 import tempfile
 import threading
+import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
@@ -32,7 +34,82 @@ def format_timestamp_short(seconds: float) -> str:
 
 
 _LOCKS_GUARD = threading.Lock()
-_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS: dict[tuple[int, Path], threading.RLock] = {}
+_LOCAL = threading.local()
+
+
+@contextmanager
+def file_lock(path: Path):
+    """Lock a stable sibling across atomic replaces. Only the outer call takes the OS lock."""
+    path = path.resolve()
+    key = (os.getpid(), path)
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(key, threading.RLock())
+    with lock:
+        if not hasattr(_LOCAL, "held"):
+            _LOCAL.held = set()
+        if key in _LOCAL.held:
+            yield
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Never unlink this file. Waiters must all lock the same inode.
+        with path.with_name(path.name + ".lock").open("a+b") as fh:
+            if os.name == "nt":
+                import msvcrt
+
+                fh.seek(0)
+                while True:
+                    try:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except PermissionError:
+                        time.sleep(0.025)
+            else:
+                import fcntl
+
+                fcntl.flock(fh, fcntl.LOCK_EX)
+            _LOCAL.held.add(key)
+            try:
+                yield
+            finally:
+                _LOCAL.held.remove(key)
+                if os.name == "nt":
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                # Closing the descriptor also releases flock on Unix.
+
+
+def preserve_corrections(
+    current: VideoRecord, indexed: VideoRecord, *, before: VideoRecord | None = None
+) -> VideoRecord:
+    """Keep reviewed intervals intact even if IRIS split, joined or omitted them."""
+    # An edit can also be a revert. Respect changes made since the snapshot,
+    # including skipped clips which were reverted during another paid call.
+    baseline = {s.segment_id: s for s in (before or current).segments}
+    skipped = {s.segment_id for s in indexed.segments if s.index_source == "human_corrected"}
+    kept = [
+        s for s in current.segments
+        if s.index_source == "human_corrected" or s.segment_id in skipped or baseline.get(s.segment_id) != s
+    ]
+    if not kept:
+        return indexed
+    # No word timestamps are available to divide a conflicting machine caption.
+    # Leave touching (half-open) intervals alone and never duplicate a correction.
+    fresh = [
+        s for s in indexed.segments
+        if s.index_source != "human_corrected" and not any(
+            s.segment_id == old.segment_id or (s.start_sec < old.end_sec and old.start_sec < s.end_sec)
+            for old in kept
+        )
+    ]
+    # A single untimed result spanning the whole video can conflict with just
+    # one correction. Do not erase all the other searchable passages in that case.
+    if not fresh and len(indexed.segments) == 1 and indexed.segments[0].split_reason == "video_end":
+        return current
+    merged = kept + fresh
+    merged.sort(key=lambda s: s.start_sec)
+    return indexed.model_copy(update={
+        "segments": [s.model_copy(update={"segment_index": i}) for i, s in enumerate(merged)]
+    })
 
 
 def atomic_write_text(path: Path, text: str) -> None:
@@ -47,7 +124,16 @@ def atomic_write_text(path: Path, text: str) -> None:
             os.fsync(fh.fileno())
         mode = (path.stat().st_mode & 0o777) if path.exists() else 0o644
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        # On Windows even a short-lived external reader without FILE_SHARE_DELETE
+        # can block replacement. Retry the same completed file, never truncate.
+        for attempt in range(11):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 10:
+                    raise
+                time.sleep(0.025)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -59,14 +145,6 @@ class LibraryStore:
         self.library_path = Path(library_path)
         self.library_path.parent.mkdir(parents=True, exist_ok=True)
         self.base_dir = Path(base_dir or self.library_path.absolute().parent.parent).resolve()
-        key = str(self.library_path.resolve())
-        with _LOCKS_GUARD:
-            self._lock = _LOCKS.setdefault(key, threading.RLock())
-
-    @contextmanager
-    def _locked(self):
-        with self._lock:
-            yield
 
     def _resolve_path(self, value: str) -> str:
         p = Path(value)
@@ -109,13 +187,14 @@ class LibraryStore:
         return self._map_paths(video, self._portable_path)
 
     def load_all(self) -> list[VideoRecord]:
-        if not self.library_path.exists():
-            return []
-        raw = json.loads(self.library_path.read_text(encoding="utf-8"))
+        with file_lock(self.library_path):
+            if not self.library_path.exists():
+                return []
+            raw = json.loads(self.library_path.read_text(encoding="utf-8"))
         return [self._map_paths(VideoRecord.model_validate(item), self._resolve_path) for item in raw]
 
     def save_all(self, videos: list[VideoRecord]) -> None:
-        with self._locked():
+        with file_lock(self.library_path):
             payload = [self.portable(v).model_dump(mode="json") for v in videos]
             atomic_write_text(self.library_path, json.dumps(payload, indent=2))
 
@@ -126,7 +205,7 @@ class LibraryStore:
         return None
 
     def upsert(self, video: VideoRecord) -> VideoRecord:
-        with self._locked():
+        with file_lock(self.library_path):
             videos = self.load_all()
             updated = False
             for i, existing in enumerate(videos):
@@ -138,6 +217,43 @@ class LibraryStore:
                 videos.append(video)
             self.save_all(videos)
         return self._map_paths(video, self._resolve_path)
+
+    def update(self, video_id: str, change: Callable[[VideoRecord], VideoRecord]) -> VideoRecord:
+        """Apply a local change to the latest version. Never perform recognition here."""
+        with file_lock(self.library_path):
+            videos = self.load_all()
+            for i, video in enumerate(videos):
+                if video.video_id == video_id:
+                    videos[i] = change(video)
+                    self.save_all(videos)
+                    return videos[i]
+            raise LookupError(f"Video '{video_id}' not found.")
+
+    def commit_index(self, before: VideoRecord, indexed: VideoRecord) -> VideoRecord:
+        def merge(current: VideoRecord) -> VideoRecord:
+            updated = preserve_corrections(current, indexed, before=before)
+            return current.model_copy(update={
+                "segments": updated.segments,
+                "index_source": updated.index_source,
+                "signer_crop": updated.signer_crop if current.signer_crop == before.signer_crop else current.signer_crop,
+            })
+
+        return self.update(before.video_id, merge)
+
+    def edit_transcript(self, video_id: str, segment_id: str, text: str) -> VideoRecord:
+        def edit(video: VideoRecord) -> VideoRecord:
+            for seg in video.segments:
+                if seg.segment_id == segment_id:
+                    if seg.index_source != "human_corrected":
+                        seg.original_transcript = seg.transcript
+                        seg.original_index_source = seg.index_source
+                        seg.reference_text = seg.reference_text or seg.transcript
+                    seg.transcript = text
+                    seg.index_source = "human_corrected"
+                    return video
+            raise LookupError(f"Segment '{segment_id}' not found.")
+
+        return self.update(video_id, edit)
 
 
 def export_markdown_notes(video: VideoRecord) -> str:
