@@ -374,6 +374,27 @@
     const pts = vid.motion_profile || [];
     if (pts.length < 2) return;
 
+    let sparkFill = "rgba(144, 182, 189, 0.36)";
+    let sparkStroke = "#5986a5";
+    if (
+      typeof window !== "undefined" &&
+      typeof window.getComputedStyle === "function" &&
+      typeof document !== "undefined" &&
+      document.documentElement
+    ) {
+      try {
+        const styles = window.getComputedStyle(document.documentElement);
+        if (styles && typeof styles.getPropertyValue === "function") {
+          const cssFill = styles.getPropertyValue("--sparkline-fill").trim();
+          const cssStroke = styles.getPropertyValue("--sparkline-stroke").trim();
+          if (cssFill) sparkFill = cssFill;
+          if (cssStroke) sparkStroke = cssStroke;
+        }
+      } catch (_) {
+        // Keep pastel fallbacks when computed styles are unavailable.
+      }
+    }
+
     ctx.beginPath();
     ctx.moveTo(0, h);
     for (let i = 0; i < pts.length; i++) {
@@ -383,7 +404,7 @@
     }
     ctx.lineTo(w, h);
     ctx.closePath();
-    ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
+    ctx.fillStyle = sparkFill;
     ctx.fill();
 
     ctx.beginPath();
@@ -393,7 +414,7 @@
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = "#38bdf8";
+    ctx.strokeStyle = sparkStroke;
     ctx.lineWidth = 1.5;
     ctx.stroke();
   }
