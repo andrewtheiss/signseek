@@ -125,6 +125,8 @@ class SignSpeakIrisClient:
     def _record_telemetry(self, entry: TelemetryEntry) -> None:
         if not self.telemetry_path:
             return
+        if entry.error:
+            entry = entry.model_copy(update={"error": redact_secrets(entry.error, self._api_key)})
         self.telemetry_path.parent.mkdir(parents=True, exist_ok=True)
         with self.telemetry_path.open("a", encoding="utf-8") as fh:
             fh.write(entry.model_dump_json() + "\n")
@@ -239,6 +241,7 @@ class SignSpeakIrisClient:
 
             if resp.status_code >= 400:
                 code, msg = self._parse_error(resp)
+                msg = redact_secrets(msg, self._api_key)
                 # Fail fast on billing/quota/auth errors — never retry 402 or quota_exceeded.
                 if resp.status_code == 402 or code in NO_RETRY_ERROR_CODES:
                     raise SignSpeakError(
@@ -306,7 +309,8 @@ class SignSpeakIrisClient:
                 file_obj = poll_resp.json()
                 status = file_obj.get("status", "processing")
             if status != "ready":
-                raise SignSpeakError(f"Uploaded file {file_id} rejected: {file_obj.get('error')}")
+                reason = redact_secrets(str(file_obj.get('error')), self._api_key)
+                raise SignSpeakError(f"Uploaded file {file_id} rejected: {reason}")
         except Exception:
             self.delete_file(client, file_id)
             raise
@@ -351,6 +355,7 @@ class SignSpeakIrisClient:
 
         mime_type = mimetypes.guess_type(str(clip_path))[0] or "video/mp4"
         job_id: str | None = None
+        failure_recorded = False
         uploaded_file_id: str | None = None
 
         try:
@@ -419,7 +424,8 @@ class SignSpeakIrisClient:
                     input_seconds = usage.get("input_seconds")
 
                     if status != "completed":
-                        err_detail = job.get("error") or f"Job ended with status={status}"
+                        err_detail = redact_secrets(str(job.get("error") or f"Job ended with status={status}"), self._api_key)
+                        failure_recorded = True
                         self._record_telemetry(
                             TelemetryEntry(
                                 timestamp=datetime.now(timezone.utc).isoformat(),
@@ -469,7 +475,7 @@ class SignSpeakIrisClient:
                         self.delete_file(client, uploaded_file_id)
         except Exception as exc:
             elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
-            if not isinstance(exc, SignSpeakError) or job_id is None:
+            if not failure_recorded:
                 self._record_telemetry(
                     TelemetryEntry(
                         timestamp=datetime.now(timezone.utc).isoformat(),

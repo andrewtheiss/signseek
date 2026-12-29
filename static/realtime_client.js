@@ -592,6 +592,7 @@
     return {
       track,
       stream,
+      get hasPicture() { return !stopped && Boolean(source.videoWidth); },
       get enabled() { return open; },
       set enabled(value) {
         if (stopped) return;

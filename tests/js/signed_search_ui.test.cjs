@@ -589,6 +589,18 @@ test("a camera that can't be relayed is never handed to a live session", async (
   assert.equal(page.requestsTo("POST", "/api/search/sign").length, 1); // recorded and sent the regular way
 });
 
+test("a relay with no camera picture falls back to the recording", async () => {
+  const rt = fakeRealtime({ noPicture: true });
+  const page = await loadPage({ status: rtStatus, realtime: rt, routes: rtRoutes() });
+  await startRecording(page);
+  await page.advance(2000);
+  page.el("stopSignBtn").click();
+  await page.flush();
+  assert.deepEqual(rt.made[0].calls, ["connect", "hangUp"]);
+  assert.equal(page.requestsTo("POST", "/api/search/sign").length, 1);
+  assert.ok(page.statusRefreshes >= 2); // after the mint and after the upload
+});
+
 // ------------------------------------------------------------------ retries after a live failure
 test("after a live take fails, another session is not started straight away; a later take tries again", async () => {
   const fail = async () => { const e = new Error("gone"); e.name = "RealtimeError"; e.code = "insufficient_credits"; throw e; };

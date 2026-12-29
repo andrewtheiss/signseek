@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from signseek.iris_client import _cache_key
+from signseek.signed_search import QUERY_HINT
 
 # Clip, the model it was recognized with, and display details from sample_media/LICENSES.md.
 EXAMPLES = [
@@ -32,15 +37,12 @@ EXAMPLES = [
 ]
 
 
-def _find_job(cache: dict, job_ids: set[str], raw: bytes, model: str) -> dict | None:
-    """Find the completed job for this clip: by legacy cache key, else by evidence job id."""
-    legacy_key = hashlib.sha256(raw + model.encode("utf-8")).hexdigest()
-    job = cache.get(legacy_key)
+def _find_job(cache: dict, raw: bytes, model: str) -> dict | None:
+    """Find the completed job recorded for exactly these clip bytes, model and query hint."""
+    content_hash = hashlib.sha256(raw + model.encode("utf-8")).hexdigest()
+    job = cache.get(_cache_key(content_hash, QUERY_HINT))
     if isinstance(job, dict) and job.get("status") == "completed":
         return job
-    for job in cache.values():
-        if isinstance(job, dict) and job.get("id") in job_ids and job.get("status") == "completed":
-            return job
     return None
 
 
@@ -54,7 +56,7 @@ def build() -> dict:
         raw = clip.read_bytes()
         measured = signed if signed.get("clip") == spec["clip"] else {}
         evidence_job_id = (measured.get("response") or {}).get("iris_job_id")
-        job = _find_job(cache, {evidence_job_id} if evidence_job_id else set(), raw, spec["model"])
+        job = _find_job(cache, raw, spec["model"])
         if job is None:
             raise SystemExit(f"No completed cached IRIS 5 job for {spec['clip']} ({spec['model']}).")
         if evidence_job_id and job["id"] != evidence_job_id:

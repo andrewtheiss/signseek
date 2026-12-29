@@ -252,6 +252,7 @@
         caps.live = Boolean(st.live_api_configured);
         caps.realtime = Boolean(st.realtime_available);
         caps.loaded = true;
+        if (app().renderStatus) app().renderStatus(st);
       }
       caps.examples = Array.isArray(ex) ? ex : [];
     } catch (_) {
@@ -428,8 +429,11 @@
   }
 
   // ------------------------------------------------------------------ real-time session
+  function refreshStatus() { if (app().refreshStatus) app().refreshStatus(); }
+
   async function mintSession() {
     const resp = await fetch("/api/realtime/session", { method: "POST", headers: { "X-SignSeek-Request": "1" } });
+    refreshStatus();
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(detailText(data, "Live recognition could not be started."));
     return data;
@@ -574,6 +578,12 @@
       }
     }
     if (!(await countdown(run))) return;
+    if (mode === "realtime" && !rt.sendTrack.hasPicture) {
+      // The relay has no camera frame to send. Use the recording instead of streaming the placeholder.
+      rtEnd(rt);
+      noteRtFailure();
+      mode = "rest";
+    }
     beginRecording(run, mode, mode === "realtime" ? rt : null);
   }
 
@@ -781,6 +791,7 @@
       backToReady("Could not reach the SignSeek server. Check that it is still running, then try again.");
       return;
     }
+    refreshStatus();
     if (run !== s.runId) return;
     s.abort = null;
     if (!resp.ok) {

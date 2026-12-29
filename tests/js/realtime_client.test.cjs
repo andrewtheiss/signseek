@@ -614,6 +614,7 @@ test("the video relay sends only a placeholder until opened, and the camera only
     clearInterval: () => { tick = null; },
   });
   assert.equal(relay.track, out);
+  assert.equal(relay.hasPicture, true);
   assert.equal(canvas.width, 640);
   assert.equal(canvas.height, 360);
   tick();

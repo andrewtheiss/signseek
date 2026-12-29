@@ -126,4 +126,6 @@ def test_fixture_exemptions_are_exact():
     with pytest.raises(ValueError, match="Possible credential"):
         package_release.scan(name, fixture + b"_more")
     with pytest.raises(ValueError, match="Possible credential"):
+        package_release.scan(name, b"Bearer " + b"x" * 20 + fixture)
+    with pytest.raises(ValueError, match="Possible credential"):
         package_release.scan("notes.txt", fixture)

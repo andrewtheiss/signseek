@@ -143,12 +143,12 @@ Real-time recognition (`iris.5.glance`, with `iris.5.glimpse` for interim text) 
 | --- | ---: | --- |
 | Real-time client, 3 sessions | 30 | 5.40, 3.40, 1.50 |
 | Real-time client, 4 sessions | 15 | 1.13, 2.10, 1.68, 1.29 |
-| App dialog, Recognize clip live, 3 clips | 15 | 1.3, 1.1, 1.4 |
-| App dialog, simulated camera fed by sample footage, 2 takes | 15 | 1.3, 1.1 |
+| App dialog, Recognize clip live: bundled Deaf culture clip, Deaf culture intro from 0:20, CDC from 1:40 | 15 | 1.3, 1.1, 1.4 |
+| App dialog, simulated camera fed by sample footage, 3 takes | 15 | 1.3, 1.1, 1.4 |
 
 All seven client sessions succeeded. Sessions were ready 2.8 to 5.4 s after they were requested, and that setup time is not included above. An earlier version held back the camera with black frames, and recognition after those frames returned unrelated text with low confidence (0.27 and 0.34). The app now sends a grey placeholder instead, which was recognized normally. No person was tested at a camera. These are small samples, not a benchmark.
 
-Usage reported by Sign-Speak after these tests was **19.774 credits ($4.9435)**, or 1,065.069 input seconds.
+Usage reported by Sign-Speak after these tests was **19.908 credits ($4.9770)**, or 1,073.136 input seconds.
 
 ### Transcript coverage
 

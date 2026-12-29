@@ -39,7 +39,7 @@ TEST_FIXTURES = {
 
 def scan(name: str, content: bytes) -> None:
     for fixture in TEST_FIXTURES.get(name, ()):
-        content = re.sub(re.escape(fixture) + rb"(?![A-Za-z0-9_-])", b"", content)
+        content = re.sub(rb"(?<![A-Za-z0-9_.-])" + re.escape(fixture) + rb"(?![A-Za-z0-9_.-])", b"", content)
     if SECRET.search(content):
         raise ValueError(f"Possible credential in {name}. Review before packaging.")
 

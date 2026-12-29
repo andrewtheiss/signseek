@@ -63,7 +63,7 @@ Things that will catch you out:
 | "About 2 seconds instead of 24" | Allowed only in this form: regular upload took 22 to 24 s (Dec 27); real time took 1.1 to 2.1 s from stop to final text in four tests at 15 fps (Dec 29). They were different clips and different runs, so say "in our tests", and show the number from the take being filmed. |
 | The time shown in the banner during a filmed take ("The result arrived N s after...") | Always allowed: it is measured in that take. Prefer it over any number in this table. |
 | Merged build, **Recognize clip live** through the real dialog: 1.3 s, 1.1 s, 1.4 s | Measured Dec 29 in headless Chrome on three clips. All three stayed on the real-time path. |
-| Merged build, camera flow with a simulated camera fed by sample footage: 1.3 s and 1.1 s | Measured Dec 29 in headless Chrome. This checks the plumbing only. |
+| Merged build, camera flow with a simulated camera fed by sample footage: 1.3 s, 1.1 s and 1.4 s | Measured Dec 29 in headless Chrome. This checks the plumbing only. |
 | Real-time time for a person signing at a camera | **Not measured.** Make no camera-specific speed claim unless a filmed camera take shows one. |
 | Merged build, regular path on three 8 s clips: 24.9 s, 24.0 s, 24.2 s | Measured Dec 29. The previous build took 26.4 s, 24.7 s and 26.1 s on nearly the same excerpts. |
 | The bundled signed example lands on "Introduction to Deaf Culture" at 0:00 | Measured Dec 27, regular path. |
@@ -73,7 +73,7 @@ Things that will catch you out:
 
 ### 1. Real-time go/no-go (by Wed Dec 30, noon PT)
 
-The merged dialog has been tested live in headless Chrome: three clip runs and two simulated-camera runs all returned real-time results. It has not been run on Andrew's machine in a normal Chrome window, so run this check there once before filming.
+The merged dialog has been tested live in headless Chrome: three clip runs and three simulated-camera runs all returned real-time results. It has not been run on Andrew's machine in a normal Chrome window, so run this check there once before filming.
 
 Start the server with the key and `SIGNSEEK_REALTIME=1` (recognition runs at 15 fps unless `SIGNSEEK_REALTIME_FPS` says otherwise; leave it alone). In **Sign to Search**, choose the bundled clip and press **Recognize clip live**. Pass if, five times in a row:
 
@@ -129,7 +129,7 @@ Fill this in for every run:
 
 Cost: a 10-second query is about $0.02 at the `iris.5.glance` rate ($0.125 per minute). Thirty rehearsal runs are about $0.65.
 
-The server starts at most 6 live sessions a minute and 40 an hour, and the camera flow opens a new one for each take. If rehearsals hit "Too many real-time sessions", wait a minute or raise `SIGNSEEK_REALTIME_MINTS_PER_HOUR`. After a live session fails, a camera take made within the next 20 seconds is recorded and sent the regular way instead of opening another session; wait a moment before retrying, or close and reopen the dialog. A Sign-Speak account also allows 2 live sessions at once by default, so keep only one SignSeek tab open.
+The server starts at most 6 live sessions a minute and 40 an hour, and the camera flow opens a new one for each take. If rehearsals hit "Too many real-time sessions", wait a minute or raise `SIGNSEEK_REALTIME_MINTS_PER_HOUR`. After a live session fails, a camera take made within the next 20 seconds is recorded and sent the regular way instead of opening another session; wait 20 seconds before retrying. A Sign-Speak account also allows 2 live sessions at once by default, so keep only one SignSeek tab open.
 
 ### 4. Protect the data
 

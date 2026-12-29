@@ -68,7 +68,7 @@ def _compute_api_state(iris: SignSpeakIrisClient, telemetry_path: Path) -> tuple
             except ValueError:
                 continue
             last_entry = row
-            if row.get("status") == "completed":
+            if row.get("status") in {"completed", "minted"}:
                 has_completed = True
 
     if last_entry:
@@ -80,7 +80,7 @@ def _compute_api_state(iris: SignSpeakIrisClient, telemetry_path: Path) -> tuple
             return "credits_exhausted", "Sign-Speak account has no remaining credits."
         if code == "quota_exceeded":
             return "quota_exhausted", "Sign-Speak rolling 30-day usage quota has been reached."
-        if status == "completed":
+        if status in {"completed", "minted"}:
             return "ready", "Connected to Sign-Speak IRIS 5."
         if (
             status in {"error", "failed", "canceled"}

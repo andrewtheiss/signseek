@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 from signseek.config import load_settings
 from signseek.models import VideoRecord
 from signseek.segmenter import SegmentationConfig, segment_asl_video
-from signseek.store import LibraryStore
+from signseek.store import LibraryStore, file_lock
 
 
 SAMPLE_SPECS = [
@@ -63,17 +63,19 @@ SAMPLE_SPECS = [
 def seed(force: bool = False) -> None:
     cfg = load_settings(ROOT)
     store = LibraryStore(cfg.library_path, base_dir=cfg.base_dir)
-    existing = store.load_all()
-    protected = any(
-        v.index_source in {"iris5_live", "human_corrected"}
-        or any(s.index_source in {"iris5_live", "human_corrected"} for s in v.segments)
-        for v in existing
-    )
-    if protected and not force:
-        raise SystemExit(
-            "Library already contains live or corrected transcripts. "
-            "Refusing to overwrite it; pass --force to replace the entire library with unindexed samples."
+    def check_protected() -> None:
+        protected = any(
+            v.index_source in {"iris5_live", "human_corrected"}
+            or any(s.index_source in {"iris5_live", "human_corrected"} for s in v.segments)
+            for v in store.load_all()
         )
+        if protected and not force:
+            raise SystemExit(
+                "Library already contains live or corrected transcripts. "
+                "Refusing to overwrite it; pass --force to replace the entire library with unindexed samples."
+            )
+
+    check_protected()
     seg_cfg = SegmentationConfig(min_segment_sec=5.0, max_segment_sec=16.0, export_clips=True)
 
     records: list[VideoRecord] = []
@@ -113,7 +115,10 @@ def seed(force: bool = False) -> None:
             f"(natural pauses: {sum(1 for s in rec.segments if s.split_reason == 'natural_pause')})"
         )
 
-    store.save_all(records)
+    # Segmentation is slow. Recheck under the lock so a correction saved meanwhile survives.
+    with file_lock(store.library_path):
+        check_protected()
+        store.save_all(records)
     print(f"Saved {len(records)} videos to {cfg.library_path}")
 
 

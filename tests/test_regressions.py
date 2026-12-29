@@ -258,6 +258,28 @@ def test_seed_does_not_overwrite_live_library(setup):
     assert cfg.library_path.read_bytes() == before
 
 
+def test_seed_rechecks_protection_before_saving(setup, monkeypatch):
+    cfg, _, _ = setup
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("seed_samples", ROOT / "scripts" / "seed_samples.py")
+    seed_samples = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(seed_samples)
+    live = cfg.library_path.read_bytes()
+    cfg.library_path.write_text("[]", encoding="utf-8")
+
+    monkeypatch.setattr(seed_samples, "SAMPLE_SPECS", [])
+    real = seed_samples.SegmentationConfig
+
+    def racing_config(**kwargs):
+        cfg.library_path.write_bytes(live)
+        return real(**kwargs)
+
+    monkeypatch.setattr(seed_samples, "SegmentationConfig", racing_config)
+    with pytest.raises(SystemExit):
+        seed_samples.seed()
+    assert cfg.library_path.read_bytes() == live
+
+
 def test_pre_roll_documentation_matches_playback():
     js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")

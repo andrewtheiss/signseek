@@ -217,6 +217,7 @@ async function loadPage(options = {}) {
     searchWholeLibrary: () => page.appCalls.push({ fn: "searchWholeLibrary" }),
     pausePlayer: () => page.appCalls.push({ fn: "pausePlayer" }),
     showToast: (msg) => page.appCalls.push({ fn: "showToast", msg }),
+    refreshStatus: () => { page.statusRefreshes = (page.statusRefreshes || 0) + 1; },
   };
 
   let urlSeq = 0;
@@ -282,6 +283,7 @@ function fakeRealtime(behavior = {}) {
       if (!camera.clone) return null;
       const relay = camera.clone();
       relay.enabled = false;
+      relay.hasPicture = !behavior.noPicture;
       relay.track = { kind: "video", enabled: true, relay };
       relay.stream = { getVideoTracks: () => [relay.track] };
       return relay;

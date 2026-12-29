@@ -111,6 +111,13 @@
     return { text: "Not indexed", cls: "badge-neutral" };
   }
 
+  async function refreshApiBadge() {
+    try {
+      const resp = await fetch("/api/status");
+      if (resp.ok) renderApiBadge(await resp.json());
+    } catch (_) { /* keep the last known status */ }
+  }
+
   function renderApiBadge(statusRes) {
     const st = (statusRes && statusRes.api_state) || "unconfigured";
     els.apiModeBadge.title = (statusRes && statusRes.api_state_detail) || "";
@@ -1123,7 +1130,15 @@
         const i = state.videos.findIndex((v) => v.video_id === data.video_id);
         if (i >= 0) state.videos[i] = data;
         selectVideo(data.video_id);
-        showToast("Indexed " + data.segments.length + " passages via IRIS 5.");
+        const header = (name) => (resp.headers && resp.headers.get ? resp.headers.get(name) : null);
+        const omitted = Number(header("X-SignSeek-Omitted-Captions") || 0);
+        if (header("X-SignSeek-Index-Skipped") === "true") {
+          showToast("Nothing new was indexed. Your edited passages were kept.");
+        } else {
+          showToast("Indexed " + data.segments.length + " passages via IRIS 5." +
+            (omitted ? " Kept your edits and left out " + omitted + " overlapping new passage" + (omitted === 1 ? "." : "s.") : ""));
+        }
+        refreshApiBadge();
       }
     } finally {
       els.indexIrisBtn.disabled = false;
@@ -1163,6 +1178,8 @@
     scopeVideoId: () => (els.searchScope.value === "current" && state.activeVideo ? state.activeVideo.video_id : null),
     searchWholeLibrary: () => { els.searchScope.value = "all"; },
     pausePlayer: () => els.videoPlayer.pause(),
+    renderStatus: renderApiBadge,
+    refreshStatus: refreshApiBadge,
     showToast,
   };
 
@@ -1257,6 +1274,7 @@
       if (prev && !modal.contains(prev)) {
         openers.set(modal, prev);
       }
+      if (prev && modal.contains(prev)) return; // the dialog already chose its own starting focus
       const focusables = getFocusable(modal);
       if (focusables.length > 0) {
         focusables[0].focus();

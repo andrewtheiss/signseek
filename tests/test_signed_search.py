@@ -93,6 +93,8 @@ def test_build_script_reproduces_the_committed_file():
     spec.loader.exec_module(module)
     committed = json.loads((ROOT / "data" / "signed_examples.json").read_text(encoding="utf-8"))
     assert module.build() == committed
+    cache = json.loads((ROOT / "data" / "iris_cache.json").read_text(encoding="utf-8"))
+    assert module._find_job(cache, EXAMPLE_CLIP.read_bytes() + b"x", "iris.5.glance") is None
 
 
 # --- No API key ------------------------------------------------------------
@@ -442,3 +444,26 @@ def test_no_fallback_wording_or_fixed_query_left_in_the_code():
         assert "demo_fallback" not in text, rel
         assert "Demo Fallback" not in text, rel
         assert "fallback_query" not in text, rel
+
+
+@pytest.mark.parametrize("poll", ["failed", "unauthorized"])
+def test_job_failures_are_recorded_once_without_the_key(tmp_path, poll):
+    key = "custom-dummy-key"
+    clip = tmp_path / "q.mp4"
+    clip.write_bytes(b"clip")
+
+    def handler(request):
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "job1", "status": "queued"})
+        if poll == "failed":
+            return httpx.Response(200, json={"id": "job1", "status": "failed", "error": {"message": "bad " + key}})
+        return httpx.Response(401, json={"error": {"code": "invalid_api_key", "message": "bad " + key}})
+
+    log = tmp_path / "t.jsonl"
+    client = SignSpeakIrisClient(key, telemetry_path=log, transport=httpx.MockTransport(handler), poll_interval_sec=0)
+    with pytest.raises(Exception) as err:
+        client.translate_video_file(clip)
+    assert key not in str(err.value)
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1 and key not in lines[0]
+    assert json.loads(lines[0])["status"] in {"failed", "error"}
