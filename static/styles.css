@@ -64,9 +64,9 @@ body {
 }
 .btn:hover:not(:disabled) { background: #26354a; }
 .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
-.timeline-track:focus-visible, .video-item:focus-visible, .seg-card:focus-visible,
-.match-card:focus-visible, .moment-card:focus-visible, .tab:focus-visible,
-.speed-btn:focus-visible, summary:focus-visible {
+.timeline-track:focus-visible, .video-item:focus-visible, .ts-chip:focus-visible,
+.match-card:focus-visible, .match-pin:focus-visible, .moment-pin:focus-visible,
+.tab:focus-visible, .speed-btn:focus-visible, summary:focus-visible {
   outline: 2px solid var(--primary); outline-offset: 2px;
 }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -192,8 +192,11 @@ kbd {
 .timeline-header {
   display: flex; justify-content: space-between; align-items: center; font-size: 0.84rem; margin-bottom: 8px;
 }
+.timeline-stage {
+  position: relative; height: 64px;
+}
 .timeline-track {
-  position: relative; height: 64px; background: #0a0f18; border: 1px solid var(--border);
+  position: absolute; inset: 0; height: 100%; background: #0a0f18; border: 1px solid var(--border);
   border-radius: 8px; overflow: hidden; cursor: pointer;
 }
 .motion-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.55; pointer-events: none; }
@@ -207,7 +210,7 @@ kbd {
 .seg-block-label {
   position: absolute; bottom: 3px; left: 4px; font-size: 0.68rem; color: var(--muted); pointer-events: none;
 }
-.match-pins, .moment-pins { position: absolute; inset: 0; pointer-events: none; }
+.match-pins, .moment-pins { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .match-pin {
   position: absolute; top: 4px; width: 12px; height: 12px; border-radius: 50%;
   background: var(--accent); border: 2px solid #fff; transform: translateX(-50%);
@@ -261,6 +264,10 @@ kbd {
   background: var(--bg); color: var(--primary); border: 1px solid var(--border);
   border-radius: 5px; padding: 2px 6px; font-variant-numeric: tabular-nums; font-weight: 700; flex-shrink: 0;
 }
+button.ts-chip {
+  cursor: pointer; font: inherit; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+button.ts-chip:hover { border-color: var(--primary); }
 .ts-chip-moment { color: #d8b4fe; border-color: rgba(168, 85, 247, 0.45); }
 .card-text { font-size: 0.88rem; color: var(--text); }
 .btn-danger-text { color: #fca5a5; }

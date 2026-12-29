@@ -66,28 +66,28 @@ P@1: the first result is relevant. Hit@3: at least one of the first three result
 
 Both previously failing paraphrase queries now retrieve relevant passages within the top 3: `school` ranks the education segment at #1, and `kids` ranks the stress-response segment at #2 (behind another segment that also discusses both "children" and "youth").
 
-All 4 negative queries returned no matches (`total_matches = 0`, `fallback = false`). Median local search time was 1.842 ms per query (one run per query).
+All 4 negative queries returned no matches (`total_matches = 0`, `fallback = false`). Median local search time was 1.898 ms per query (one run per query).
 
-### Held-out full-sentence and paraphrase set (`data/search_benchmark_heldout.json`)
+### Full-sentence and paraphrase development set (`data/search_benchmark_dev.json`)
 
-Because `data/search_benchmark.json` was visible while expanding stopwords and synonyms, a separate 12-query held-out set was written on December 29, 2026 to evaluate full-sentence questions (7), everyday paraphrases (4), and the bundled live IRIS 5 signed-query sentence (1), plus 3 out-of-corpus negative queries.
+To evaluate full-sentence questions (7), everyday paraphrases (4), and the bundled live IRIS 5 signed-query sentence (1), plus 3 out-of-corpus negative queries without modifying the frozen 20-query benchmark, a 12-query development set was written on December 29, 2026 alongside the stopword and synonym-table expansions. Because the synonym entries were written with these query patterns in mind, scores on this development set measure in-distribution coverage rather than unseen generalization.
 
 | Search | Queries | P@1 | Hit@3 | Recall@3 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| SignSeek (held-out set) | 12 | 83.3% (10/12) | 100.0% (12/12) | 90.3% | 0.9167 |
-| Literal substring baseline (held-out set) | 12 | 0.0% (0/12) | 0.0% (0/12) | 0.0% | 0.0000 |
+| SignSeek (development set) | 12 | 83.3% (10/12) | 100.0% (12/12) | 90.3% | 0.9167 |
+| Literal substring baseline (development set) | 12 | 0.0% (0/12) | 0.0% (0/12) | 0.0% | 0.0000 |
 
-| Held-out category | Queries | P@1 | Hit@3 | Recall@3 | MRR@10 |
+| Development category | Queries | P@1 | Hit@3 | Recall@3 | MRR@10 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Question | 7 | 71.4% | 100.0% | 88.1% | 0.8571 |
 | Paraphrase | 4 | 100.0% | 100.0% | 100.0% | 1.0000 |
 | Signed sentence | 1 | 100.0% | 100.0% | 66.7% | 1.0000 |
 
-All 3 held-out negative queries (`cooking pasta recipe`, `car engine oil change`, `stock market investing`) returned no matches (`total_matches = 0`, `fallback = false`). Median local search time on the held-out set was 5.390 ms per query.
+All 3 negative queries (`cooking pasta recipe`, `car engine oil change`, `stock market investing`) returned no matches (`total_matches = 0`, `fallback = false`). Median local search time on the development set was 5.658 ms per query.
 
 For continuity, the previous 15-query live-transcript benchmark was also run unchanged on the new library: 33.3% P@1, 30.0% Recall@3, and 0.3333 MRR@10. Most of its queries referred to videos that are no longer in the library. The still earlier placeholder-transcript benchmark scores 0% on the new library. These historical results are not comparable measures of improvement.
 
-**Limitations:** both sets are small benchmarks over 46 segments across four videos. Queries and relevance labels were written by project reviewers who had seen the stored transcripts, and the search engine was not tested with independent users. Relevance refers to the stored text, not necessarily to what was signed. The scores should not be compared directly with the previous library's scores because both the library and the queries changed.
+**Limitations:** both sets are small benchmarks over 46 segments across four videos. Queries and relevance labels were written by project reviewers who had seen the stored transcripts, the 12-query development set was co-developed with the synonym table (not an independent held-out test), and the search engine was not tested with independent users. Relevance refers to the stored text, not necessarily to what was signed. The scores should not be compared directly with the previous library's scores because both the library and the queries changed.
 
 ## Angle 3 — Live IRIS 5 Latency, Cost, and Transcript Coverage
 
@@ -118,12 +118,12 @@ The initial run used 4.415 credits ($1.1038), including $0.1320 for three empty 
 
 The initial signed search used a 10-second excerpt of the NWS video and retrieved the overlapping opening segment of that same video. IRIS 5 returned "Can it be raining? Can it be lightning?"
 
-Two new signed searches used clips from videos outside the rebuilt library:
+Two new signed searches used clips from videos outside the rebuilt library. The table below preserves the historical December 27 baseline search results alongside re-measured counts using the updated December 29 lexical engine on the same stored IRIS 5 recognitions:
 
-| Query clip | IRIS 5 recognition | Result |
-| --- | --- | --- |
-| Deaf vs deaf, 0–8 s | In 1972, a man from Hong Kong named James Wood explained the terminology about Deaf people. | No matches |
-| Deaf culture Acquisition, 0–10 s | Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture. | 4 matches; first is Deaf culture intro at 0.701 s |
+| Query clip | IRIS 5 recognition | Dec 27 baseline result | Updated Dec 29 search result |
+| --- | --- | --- | --- |
+| Deaf vs deaf, 0–8 s | In 1972, a man from Hong Kong named James Wood explained the terminology about Deaf people. | No matches | 4 matches (first is Deaf culture intro at 19.253 s, matching "Deaf people") |
+| Deaf culture Acquisition, 0–10 s | Deaf culture, in the past, came from Deaf schools and Deaf clubs, where people came together and built up Deaf culture. | 4 matches; first is Deaf culture intro at 0.701 s | 8 matches; first is Deaf culture intro at 0.701 s |
 
 The second clip is bundled as `sample_media/deaf_culture_acquisition_query.mp4`. Its first result is "Deaf culture is made up of beliefs, behaviors, arts, literature, traditions, values, and shared experiences." The other results are in The Deaf Community, including the incorrect segment "It's not related to Deaf culture." The query video and both Deaf-culture library videos feature the same signer. This is one successful example, not a signed-search accuracy benchmark.
 

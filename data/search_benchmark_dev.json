@@ -1,5 +1,5 @@
 {
-  "description": "Held-out 12-query evaluation set written on 2026-12-29 to test full-sentence questions, everyday paraphrases, and verbose signed-query sentences on the live library without modifying the frozen 20-query benchmark in data/search_benchmark.json.",
+  "description": "Development 12-query evaluation set written on 2026-12-29 alongside the stopword and synonym-table expansions to test full-sentence questions, everyday paraphrases, and verbose signed-query sentences on the live library without modifying the frozen 20-query benchmark in data/search_benchmark.json. Because the synonym entries were written alongside these queries, scores measure in-distribution coverage rather than unseen generalization.",
   "queries": [
     {
       "query": "How do kids react when they feel stressed or anxious?",

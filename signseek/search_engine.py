@@ -92,8 +92,15 @@ for _group in SYNONYM_GROUPS:
         SYNONYM_MAP.setdefault(_word, set()).update(_group - {_word})
 
 TOKEN_RE = re.compile(r"[a-z0-9']+")
+CLAUSE_SPLIT_RE = re.compile(r"[.!?,;:]+")
 LETTER_QUERY_RE = re.compile(r"^\s*(?:letter\s+)?[a-z]\s*$", re.IGNORECASE)
 NEGATION_PREFIXES = ("un", "non", "dis", "in", "im")
+NEGATION_ANTONYM_PREFIXES = ("un", "non")
+NEGATION_WORDS = frozenset({
+    "no", "not", "never", "neither", "nor", "without", "cannot",
+    "aren't", "can't", "couldn't", "didn't", "doesn't", "don't",
+    "isn't", "shouldn't", "wasn't", "weren't", "won't", "wouldn't",
+})
 MIN_SCORE_FLOOR = 0.35
 FALLBACK_LIMIT = 5
 
@@ -123,6 +130,44 @@ SYNONYM_STEMS: dict[str, tuple[tuple[str, str], ...]] = {
 
 def _is_negation_pair(a: str, b: str) -> bool:
     return any((b == p + a) or (a == p + b) for p in NEGATION_PREFIXES)
+
+
+def _extract_negated_query_stems(query: str) -> set[str]:
+    """Identify content-word stems explicitly modified by a negation cue in the query."""
+    negated: set[str] = set()
+    for clause in CLAUSE_SPLIT_RE.split(query.lower()):
+        toks = TOKEN_RE.findall(clause)
+        for i, tok in enumerate(toks):
+            if tok not in NEGATION_WORDS:
+                continue
+            for nxt in toks[i + 1 : i + 4]:
+                if nxt in NEGATION_WORDS:
+                    break
+                if nxt not in STOPWORDS:
+                    negated.add(stem_word(nxt))
+                    break
+    return negated
+
+
+def _extract_negated_transcript_terms(transcript: str) -> tuple[set[str], dict[str, list[str]]]:
+    """Collect tokens and stems falling within a negated clause window in a transcript."""
+    neg_tokens: set[str] = set()
+    neg_stems: dict[str, list[str]] = {}
+    for clause in CLAUSE_SPLIT_RE.split(transcript.lower()):
+        toks = TOKEN_RE.findall(clause)
+        window = 0
+        for tok in toks:
+            if tok in NEGATION_WORDS:
+                window = 5
+                continue
+            if tok == "but":
+                window = 0
+                continue
+            if window > 0:
+                neg_tokens.add(tok)
+                neg_stems.setdefault(stem_word(tok), []).append(tok)
+                window -= 1
+    return neg_tokens, neg_stems
 
 
 def _extract_query_tokens(query: str) -> list[str]:
@@ -221,6 +266,12 @@ def score_segment(
     for tok in t_tokens:
         t_stems.setdefault(stem_word(tok), []).append(tok)
 
+    negated_q_stems = _extract_negated_query_stems(query)
+    if negated_q_stems:
+        t_neg_tokens, t_neg_stems = _extract_negated_transcript_terms(transcript)
+    else:
+        t_neg_tokens, t_neg_stems = set(), {}
+
     score = 0.0
     matched_terms: list[str] = []
     best_type: Literal["exact", "token", "stem", "synonym", "fuzzy"] = "fuzzy"
@@ -233,6 +284,8 @@ def score_segment(
     elif len(q_tokens) >= 2:
         # Boost adjacent content-word bigrams inside longer full-sentence queries.
         for i in range(len(q_tokens) - 1):
+            if stem_word(q_tokens[i]) in negated_q_stems or stem_word(q_tokens[i + 1]) in negated_q_stems:
+                continue
             bigram = f"{q_tokens[i]} {q_tokens[i + 1]}"
             if re.search(rf"(?<!\w){re.escape(bigram)}(?!\w)", norm_t):
                 score += 0.25
@@ -248,27 +301,49 @@ def score_segment(
     for qt in q_tokens:
         w = _term_weight(qt, idf)
         total_weight += w
+        q_stem = stem_word(qt)
+        is_negated = q_stem in negated_q_stems
 
-        if qt in t_set:
+        active_tokens = t_neg_tokens if is_negated else t_set
+        active_stems = t_neg_stems if is_negated else t_stems
+
+        if qt in active_tokens:
             weighted_hits += w * 1.0
             matched_terms.append(qt)
             if best_type != "exact":
                 best_type = "token"
             continue
 
-        q_stem = stem_word(qt)
-        if q_stem in t_stems:
+        if q_stem in active_stems:
             weighted_hits += w * 0.85
-            matched_terms.extend(t_stems[q_stem][:2])
+            matched_terms.extend(active_stems[q_stem][:2])
             if best_type not in ("exact", "token"):
                 best_type = "stem"
             continue
+
+        if is_negated:
+            # Explicit negation like 'not safe' may match a non-negated morphological antonym ('unsafe').
+            antonym_hits = [
+                tt
+                for tt in t_set
+                if tt not in t_neg_tokens
+                and any(
+                    tt == p + qt or stem_word(tt) == stem_word(p + qt)
+                    for p in NEGATION_ANTONYM_PREFIXES
+                )
+            ]
+            if antonym_hits:
+                weighted_hits += w * 0.72
+                matched_terms.append(sorted(antonym_hits)[0])
+                if best_type not in ("exact", "token", "stem"):
+                    best_type = "synonym"
+                continue
 
         syn_pairs = SYNONYM_STEMS.get(qt, ()) + SYNONYM_STEMS.get(q_stem, ())
         syn_hit: list[str] = []
         seen_syn_stems: set[str] = set()
         for s, s_stem in syn_pairs:
-            if s in t_set or s_stem in t_stems:
+            if s in active_tokens or s_stem in active_stems:
                 if s_stem not in seen_syn_stems:
                     seen_syn_stems.add(s_stem)
                     syn_hit.append(s)
@@ -277,10 +352,10 @@ def score_segment(
             if len(syn_hit) > 1:
                 synonym_variety_bonus = min(0.06, synonym_variety_bonus + 0.03)
             for s in syn_hit[:2]:
-                if s in t_set:
+                if s in active_tokens:
                     matched_terms.append(s)
                 else:
-                    matched_terms.extend(t_stems.get(stem_word(s), [])[:1])
+                    matched_terms.extend(active_stems.get(stem_word(s), [])[:1])
             if best_type not in ("exact", "token", "stem"):
                 best_type = "synonym"
             continue
@@ -288,7 +363,7 @@ def score_segment(
         if len(qt) >= fuzzy_min_len:
             best_ratio = 0.0
             best_tok = ""
-            for tt in t_set:
+            for tt in active_tokens:
                 if tt in STOPWORDS or len(tt) < 5:
                     continue
                 if abs(len(tt) - len(qt)) > 2:

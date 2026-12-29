@@ -133,22 +133,24 @@
           <span>Video Timeline</span>
           <span id="timelineLegend" class="muted">Click or use arrow keys to scrub · Amber pins show matches</span>
         </div>
-        <div
-          id="timelineTrack"
-          class="timeline-track"
-          role="slider"
-          aria-label="Video timeline"
-          aria-valuemin="0"
-          aria-valuemax="0"
-          aria-valuenow="0"
-          aria-valuetext="00:00 of 00:00"
-          tabindex="0"
-        >
-          <canvas id="motionCanvas" class="motion-canvas" width="900" height="56"></canvas>
-          <div id="segmentBlocks" class="segment-blocks"></div>
+        <div class="timeline-stage">
+          <div
+            id="timelineTrack"
+            class="timeline-track"
+            role="slider"
+            aria-label="Video timeline"
+            aria-valuemin="0"
+            aria-valuemax="0"
+            aria-valuenow="0"
+            aria-valuetext="00:00 of 00:00"
+            tabindex="0"
+          >
+            <canvas id="motionCanvas" class="motion-canvas" width="900" height="56"></canvas>
+            <div id="segmentBlocks" class="segment-blocks"></div>
+            <div id="playhead" class="playhead"></div>
+          </div>
           <div id="matchPins" class="match-pins"></div>
           <div id="momentPins" class="moment-pins"></div>
-          <div id="playhead" class="playhead"></div>
         </div>
       </div>
 

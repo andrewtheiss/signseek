@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -9,10 +11,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from signseek import moments as moments_module
 from signseek import store as store_module
 from signseek.app import create_app
 from signseek.config import load_settings
-from signseek.moments import MomentStore
+from signseek.moments import MomentStore, _moment_file_lock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -157,3 +160,102 @@ def test_moment_store_atomic_writes_and_concurrency(tmp_path, monkeypatch) -> No
 def test_moments_json_is_gitignored() -> None:
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "data/moments.json" in gitignore
+
+
+def test_corrupt_moments_json_does_not_break_search(client_and_cfg) -> None:
+    client, cfg = client_and_cfg
+    (cfg.data_dir / "moments.json").write_text("{not valid json!!!", encoding="utf-8")
+
+    r_search = client.get("/api/search", params={"q": "Deaf culture"})
+    assert r_search.status_code == 200
+    assert r_search.json()["total_matches"] >= 1
+
+    r_sign = client.post(
+        "/api/search/sign",
+        files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},
+        data={"fallback_query": "Deaf culture"},
+    )
+    assert r_sign.status_code == 200
+    assert r_sign.json()["search"]["total_matches"] >= 1
+
+
+def test_signed_search_includes_saved_moments(client_and_cfg) -> None:
+    client, _ = client_and_cfg
+    created = client.post(
+        "/api/moments",
+        json={
+            "video_id": "deaf-culture-intro",
+            "start_sec": 14.321,
+            "note": "Unique bookmark phrase xylophone-sign-note",
+        },
+    ).json()
+
+    r_sign = client.post(
+        "/api/search/sign",
+        files={"file": ("query.webm", b"fake-webm-clip", "video/webm")},
+        data={"fallback_query": "xylophone-sign-note"},
+    )
+    assert r_sign.status_code == 200
+    search = r_sign.json()["search"]
+    assert search["total_matches"] == 1
+    assert search["fallback"] is False
+    assert search["matches"][0]["source_kind"] == "moment"
+    assert search["matches"][0]["moment_id"] == created["moment_id"]
+    assert search["matches"][0]["start_sec"] == 14.321
+
+
+def test_moment_store_cross_process_concurrency(tmp_path) -> None:
+    moments_path = tmp_path / "moments.json"
+    worker_code = "\n".join([
+        "import sys",
+        "from pathlib import Path",
+        "from signseek.moments import MomentStore",
+        "store = MomentStore(Path(sys.argv[1]))",
+        "wid = int(sys.argv[2])",
+        "for j in range(5):",
+        "    store.create(video_id='deaf-community', start_sec=float(wid * 10 + j), note=f'proc-{wid}-item-{j}')",
+    ])
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", worker_code, str(moments_path), str(wid)],
+            cwd=str(ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for wid in range(4)
+    ]
+    for p in procs:
+        out, err = p.communicate(timeout=30)
+        assert p.returncode == 0, out + err
+
+    loaded = MomentStore(moments_path).load_all()
+    notes = {m.note for m in loaded}
+    expected = {f"proc-{wid}-item-{j}" for wid in range(4) for j in range(5)}
+    assert notes == expected
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_moment_file_lock_windows_msvcrt_branch(tmp_path, monkeypatch) -> None:
+    calls: list[tuple[int, int]] = []
+
+    class FakeMsvcrt:
+        LK_LOCK = 1
+        LK_UNLCK = 0
+
+        @staticmethod
+        def locking(fd: int, mode: int, nbytes: int) -> None:
+            calls.append((mode, nbytes))
+
+    monkeypatch.setattr(moments_module, "fcntl", None)
+    monkeypatch.setattr(moments_module, "msvcrt", FakeMsvcrt)
+
+    target = tmp_path / "win_moments.json"
+    with _moment_file_lock(target):
+        # Reentrant acquisition in same thread must not re-lock the OS file descriptor.
+        with _moment_file_lock(target):
+            pass
+
+    assert calls == [(FakeMsvcrt.LK_LOCK, 1), (FakeMsvcrt.LK_UNLCK, 1)]
+    lock_file = tmp_path / ".win_moments.json.lock"
+    assert lock_file.exists() and lock_file.stat().st_size >= 1

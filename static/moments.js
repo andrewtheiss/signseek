@@ -56,13 +56,25 @@
     return null;
   }
 
+  function formatTimestampPrecise(sec) {
+    const safe = Math.max(0, Math.round((Number(sec) || 0) * 1000) / 1000);
+    const whole = Math.floor(safe);
+    const ms = Math.round((safe - whole) * 1000);
+    const m = Math.floor(whole / 60);
+    const s = whole % 60;
+    const base = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    if (ms === 0) return base;
+    const frac = String(ms).padStart(3, "0").replace(/0+$/, "");
+    return base + "." + frac;
+  }
+
   function buildDeepLink(videoId, startSec, loc) {
     const locationObj = loc || window.location;
     const base = locationObj.origin + locationObj.pathname;
     const params = new URLSearchParams();
     if (videoId) params.set("v", videoId);
     if (startSec !== null && startSec !== undefined && Number.isFinite(Number(startSec))) {
-      const rounded = Math.max(0, Math.round(Number(startSec) * 10) / 10);
+      const rounded = Math.max(0, Math.round(Number(startSec) * 1000) / 1000);
       params.set("t", String(rounded));
     }
     return base + "?" + params.toString();
@@ -209,22 +221,26 @@
     form.append(textarea, errEl, actions);
     textEl.insertAdjacentElement("afterend", form);
 
-    function close() {
+    function close(restoreFocus) {
       form.remove();
       textEl.classList.remove("hidden");
       card.classList.remove("editing");
+      if (restoreFocus) {
+        const editBtn = card.querySelector(".edit-moment-btn");
+        if (editBtn) editBtn.focus();
+      }
     }
 
     cancelBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      close();
+      close(true);
     });
 
     textarea.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        close();
+        close(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         form.requestSubmit();
@@ -244,7 +260,9 @@
       saveBtn.disabled = true;
       try {
         const updated = await updateMoment(moment.moment_id, { note: cleaned });
-        if (handlers && handlers.onUpdated) handlers.onUpdated(updated);
+        if (handlers && handlers.onUpdated) {
+          handlers.onUpdated(updated, { focusMomentId: moment.moment_id });
+        }
       } catch (err) {
         errEl.textContent = err.message || "Could not update moment.";
         errEl.classList.remove("hidden");
@@ -280,20 +298,24 @@
     for (const mom of sorted) {
       const card = document.createElement("div");
       card.className = "moment-card";
-      card.tabIndex = 0;
-      card.setAttribute("role", "button");
+      card.dataset.momentId = mom.moment_id;
       const vTitle = videoTitles.get(mom.video_id) || mom.video_id;
-      card.setAttribute(
-        "aria-label",
-        "Saved moment at " + handlers.fmtTime(mom.start_sec) + " in " + vTitle + ": " + mom.note
-      );
 
       const top = document.createElement("div");
       top.className = "card-top";
 
-      const tsChip = document.createElement("span");
-      tsChip.className = "ts-chip ts-chip-moment";
+      const tsChip = document.createElement("button");
+      tsChip.type = "button";
+      tsChip.className = "ts-chip ts-chip-moment moment-jump-btn";
       tsChip.textContent = handlers.fmtTime(mom.start_sec);
+      tsChip.setAttribute(
+        "aria-label",
+        "Jump to saved moment at " + handlers.fmtTime(mom.start_sec) + " in " + vTitle + ": " + mom.note
+      );
+      tsChip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        handlers.onJump(mom);
+      });
 
       const vidLabel = document.createElement("span");
       vidLabel.className = "muted match-video-title";
@@ -315,7 +337,8 @@
 
       const editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.className = "btn btn-ghost btn-sm";
+      editBtn.className = "btn btn-ghost btn-sm edit-moment-btn";
+      editBtn.dataset.momentId = mom.moment_id;
       editBtn.textContent = "Edit";
       editBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -346,13 +369,10 @@
       noteEl.textContent = mom.note;
 
       card.append(top, noteEl);
-      card.addEventListener("click", () => handlers.onJump(mom));
-      card.addEventListener("keydown", (e) => {
-        if (e.target !== card) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          handlers.onJump(mom);
-        }
+      card.addEventListener("click", (e) => {
+        if (card.classList.contains("editing")) return;
+        if (e.target && e.target.closest && e.target.closest("button, form, textarea, input, a")) return;
+        handlers.onJump(mom);
       });
 
       container.appendChild(card);
@@ -360,7 +380,8 @@
   }
 
   function setupSaveMomentDrawer(els, getContext, onSaved) {
-    if (!els.saveMomentBtn || !els.saveMomentDrawer || !els.saveMomentForm) return;
+    if (!els.saveMomentBtn || !els.saveMomentDrawer || !els.saveMomentForm) return null;
+    let drawerTarget = null;
 
     function openDrawer() {
       const ctx = getContext();
@@ -368,8 +389,12 @@
       if (ctx.videoPlayer && !ctx.videoPlayer.paused) {
         ctx.videoPlayer.pause();
       }
+      drawerTarget = {
+        videoId: ctx.activeVideo.video_id,
+        durationSec: ctx.activeVideo.duration_sec,
+      };
       const cur = ctx.videoPlayer ? ctx.videoPlayer.currentTime || 0 : 0;
-      els.momentTimeInput.value = ctx.fmtTime(cur);
+      els.momentTimeInput.value = formatTimestampPrecise(cur);
       els.momentNoteInput.value = "";
       els.momentFormError.classList.add("hidden");
       els.saveMomentDrawer.classList.remove("hidden");
@@ -378,6 +403,7 @@
     }
 
     function closeDrawer(restoreFocus) {
+      drawerTarget = null;
       els.saveMomentDrawer.classList.add("hidden");
       els.saveMomentBtn.setAttribute("aria-expanded", "false");
       if (restoreFocus) els.saveMomentBtn.focus();
@@ -403,12 +429,12 @@
     els.saveMomentForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       els.momentFormError.classList.add("hidden");
-      const ctx = getContext();
-      if (!ctx.activeVideo) return;
+      const target = drawerTarget;
+      if (!target) return;
 
       const parsedSec = parseTimestampInput(els.momentTimeInput.value);
       if (parsedSec === null) {
-        els.momentFormError.textContent = "Enter a valid timestamp (e.g. 00:14 or 14.5).";
+        els.momentFormError.textContent = "Enter a valid timestamp (e.g. 00:14.5 or 14.5).";
         els.momentFormError.classList.remove("hidden");
         els.momentTimeInput.focus();
         return;
@@ -425,8 +451,8 @@
       if (submitBtn) submitBtn.disabled = true;
       try {
         const created = await createMoment({
-          video_id: ctx.activeVideo.video_id,
-          start_sec: Math.min(parsedSec, ctx.activeVideo.duration_sec),
+          video_id: target.videoId,
+          start_sec: Math.min(parsedSec, target.durationSec),
           note,
         });
         closeDrawer(true);
@@ -438,10 +464,13 @@
         if (submitBtn) submitBtn.disabled = false;
       }
     });
+
+    return { close: () => closeDrawer(false) };
   }
 
   window.SignSeekMoments = {
     parseTimestampInput,
+    formatTimestampPrecise,
     parseDeepLink,
     buildDeepLink,
     copyDeepLink,

@@ -5,13 +5,10 @@
    */
   function canRevert(seg) {
     if (!seg || seg.index_source !== "human_corrected") return false;
-    return (
-      (seg.original_transcript !== null && seg.original_transcript !== undefined) ||
-      Boolean(seg.reference_text)
-    );
+    return seg.original_transcript !== null && seg.original_transcript !== undefined;
   }
 
-  async function revertSegment(videoId, segmentId, callbacks) {
+  async function revertSegment(videoId, segmentId, callbacks, options = {}) {
     try {
       const resp = await fetch(
         "/api/videos/" + encodeURIComponent(videoId) + "/segments/" + encodeURIComponent(segmentId) + "/revert",
@@ -25,7 +22,10 @@
         return false;
       }
       if (callbacks && callbacks.onUpdated) {
-        callbacks.onUpdated(data, "Reverted to original AI transcript.");
+        const msg = options && options.originalSource === "iris5_live"
+          ? "Reverted to original AI transcript."
+          : "Reverted to original transcript.";
+        callbacks.onUpdated(data, msg, { focusSegmentId: segmentId });
       }
       return true;
     } catch (_) {
@@ -94,7 +94,7 @@
       revertBtn = document.createElement("button");
       revertBtn.type = "button";
       revertBtn.className = "btn btn-secondary btn-sm";
-      revertBtn.textContent = "Revert to AI";
+      revertBtn.textContent = seg.original_index_source === "iris5_live" ? "Revert to AI" : "Revert";
       actions.append(revertBtn);
     }
 
@@ -150,15 +150,20 @@
         e.stopPropagation();
         errEl.classList.add("hidden");
         setBusy(true, "Reverting…");
-        const ok = await revertSegment(videoId, seg.segment_id, {
-          onUpdated: (updatedVid, msg) => {
-            if (callbacks && callbacks.onUpdated) callbacks.onUpdated(updatedVid, msg);
+        const ok = await revertSegment(
+          videoId,
+          seg.segment_id,
+          {
+            onUpdated: (updatedVid, msg, opts) => {
+              if (callbacks && callbacks.onUpdated) callbacks.onUpdated(updatedVid, msg, opts);
+            },
+            onError: (msg) => {
+              showErr(msg);
+              setBusy(false);
+            },
           },
-          onError: (msg) => {
-            showErr(msg);
-            setBusy(false);
-          },
-        });
+          { originalSource: seg.original_index_source }
+        );
         if (!ok) setBusy(false);
       });
     }
@@ -194,7 +199,7 @@
           return;
         }
         if (callbacks && callbacks.onUpdated) {
-          callbacks.onUpdated(data, "Saved transcript edit.");
+          callbacks.onUpdated(data, "Saved transcript edit.", { focusSegmentId: seg.segment_id });
         }
       } catch (_) {
         showErr("Could not reach the local server to save.");

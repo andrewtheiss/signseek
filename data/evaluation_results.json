@@ -110,7 +110,7 @@
       "recall_at_3": 0.3,
       "mrr_at_10": 0.3
     },
-    "heldout_benchmark": {
+    "dev_benchmark": {
       "num_queries": 12,
       "precision_at_1": 0.8333,
       "hit_at_3": 1.0,
@@ -165,7 +165,7 @@
         }
       ],
       "negative_queries_with_no_matches": 3,
-      "median_search_ms": 5.39,
+      "median_search_ms": 5.658,
       "queries": [
         {
           "query": "How do kids react when they feel stressed or anxious?",
@@ -530,7 +530,7 @@
       }
     ],
     "negative_queries_with_no_matches": 4,
-    "median_search_ms": 1.842,
+    "median_search_ms": 1.898,
     "queries": [
       {
         "query": "American Sign Language",

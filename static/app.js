@@ -111,17 +111,6 @@
     return { text: "Not indexed", cls: "badge-neutral" };
   }
 
-  function qualityLabel(vid) {
-    if (!vid || !Array.isArray(vid.segments)) return null;
-    const withConf = vid.segments.find((s) => s.confidence !== null && s.confidence !== undefined);
-    if (!withConf) return null;
-    const c = Number(withConf.confidence);
-    if (!Number.isFinite(c)) return null;
-    if (c >= 0.85) return "High recognition clarity";
-    if (c >= 0.65) return "Good recognition clarity";
-    return "Moderate recognition clarity";
-  }
-
   function renderApiBadge(statusRes) {
     const st = (statusRes && statusRes.api_state) || "unconfigured";
     els.apiModeBadge.title = (statusRes && statusRes.api_state_detail) || "";
@@ -135,7 +124,7 @@
       els.apiModeBadge.textContent = "IRIS 5 Quota Reached";
       els.apiModeBadge.className = "badge badge-demo";
     } else if (st === "error") {
-      els.apiModeBadge.textContent = "IRIS 5 Connection Error";
+      els.apiModeBadge.textContent = "Last IRIS 5 Request Failed";
       els.apiModeBadge.className = "badge badge-error";
     } else if (st === "unverified") {
       els.apiModeBadge.textContent = "Live IRIS 5 Configured";
@@ -217,15 +206,24 @@
       metaDiv.appendChild(countSpan);
 
       const editedCount = v.segments.filter((s) => s.index_source === "human_corrected").length;
+      const hasDemoSample = v.index_source === "demo_sample" || v.segments.some((s) => s.index_source === "demo_sample");
       if (editedCount > 0) {
+        const lbl = sourceLabel("human_corrected");
         const badgeEl = document.createElement("span");
-        badgeEl.className = "badge badge-live";
-        badgeEl.textContent = "Edited";
+        badgeEl.className = "badge " + lbl.cls;
+        badgeEl.textContent = lbl.text;
+        metaDiv.appendChild(badgeEl);
+      } else if (hasDemoSample) {
+        const lbl = sourceLabel("demo_sample");
+        const badgeEl = document.createElement("span");
+        badgeEl.className = "badge " + lbl.cls;
+        badgeEl.textContent = lbl.text;
         metaDiv.appendChild(badgeEl);
       } else if (v.index_source === "unindexed") {
+        const lbl = sourceLabel("unindexed");
         const badgeEl = document.createElement("span");
-        badgeEl.className = "badge badge-neutral";
-        badgeEl.textContent = "Not indexed";
+        badgeEl.className = "badge " + lbl.cls;
+        badgeEl.textContent = lbl.text;
         metaDiv.appendChild(badgeEl);
       }
 
@@ -256,9 +254,14 @@
       return;
     }
     const cur = els.videoPlayer.currentTime || 0;
-    const idx = state.activeVideo.segments.findIndex(
+    let idx = state.activeVideo.segments.findIndex(
       (s) => cur >= s.start_sec && cur <= s.end_sec + 0.05
     );
+    if (idx < 0) {
+      idx = state.activeVideo.segments.findIndex(
+        (s) => cur >= s.start_sec - 0.002 && cur <= s.end_sec + 0.05
+      );
+    }
     state.activeSegmentIndex = idx;
     const seg = idx >= 0 ? state.activeVideo.segments[idx] : null;
     els.visualCaptionOverlay.textContent = seg
@@ -272,6 +275,8 @@
     });
   }
 
+  let momentDrawerHandle = null;
+
   function selectVideo(videoId, seekToSec = null, options = {}) {
     const vid = state.videos.find((v) => v.video_id === videoId);
     if (!vid) return;
@@ -283,9 +288,15 @@
     els.activeVideoMeta.replaceChildren();
     const nSegs = vid.segments.length;
     const parts = [fmtTime(vid.duration_sec), nSegs + " passage" + (nSegs === 1 ? "" : "s")];
-    const quality = qualityLabel(vid);
-    if (quality) parts.push(quality);
     els.activeVideoMeta.append(document.createTextNode(parts.join(" · ")));
+    const metaSrc = vid.index_source === "demo_sample" || vid.segments.some((s) => s.index_source === "demo_sample")
+      ? "demo_sample"
+      : vid.index_source;
+    const metaLbl = sourceLabel(metaSrc);
+    const metaBadge = document.createElement("span");
+    metaBadge.className = "badge " + metaLbl.cls;
+    metaBadge.textContent = metaLbl.text;
+    els.activeVideoMeta.append(document.createTextNode(" · "), metaBadge);
 
     const cropInput = document.getElementById("signerCropInput");
     if (cropInput && (changed || cropInput.dataset.saved !== (vid.signer_crop || ""))) {
@@ -325,6 +336,7 @@
     }
 
     if (changed) {
+      if (momentDrawerHandle) momentDrawerHandle.close();
       state.loopBounds = null;
       state.activeSegmentIndex = -1;
       els.visualCaptionOverlay.textContent = "";
@@ -397,16 +409,27 @@
     }
   }
 
-  function handleTranscriptUpdated(updatedVid, toastMsg) {
+  function handleTranscriptUpdated(updatedVid, toastMsg, options = {}) {
     const i = state.videos.findIndex((v) => v.video_id === updatedVid.video_id);
     if (i >= 0) state.videos[i] = updatedVid;
-    if (state.activeVideo && state.activeVideo.video_id === updatedVid.video_id) {
+    const isActive = Boolean(state.activeVideo && state.activeVideo.video_id === updatedVid.video_id);
+    if (isActive) {
       state.activeVideo = updatedVid;
     }
     renderLibrary();
-    renderTimelineSegments(updatedVid);
-    renderSegmentsList(updatedVid);
-    refreshActiveCaption();
+    if (isActive) {
+      renderTimelineSegments(updatedVid);
+      renderSegmentsList(updatedVid);
+      refreshActiveCaption();
+      if (options.focusSegmentId) {
+        for (const btn of els.segmentsPane.querySelectorAll(".edit-seg-btn")) {
+          if (btn.dataset && btn.dataset.segmentId === options.focusSegmentId) {
+            btn.focus();
+            break;
+          }
+        }
+      }
+    }
     showToast(toastMsg || "Transcript updated.");
     if (els.searchInput.value.trim()) {
       runSearch(els.searchInput.value, false, { preserveTab: true });
@@ -419,25 +442,34 @@
       const card = document.createElement("div");
       card.className = "seg-card";
       card.dataset.segIndex = String(seg.segment_index);
-      card.tabIndex = 0;
-      card.setAttribute("role", "button");
-      card.setAttribute(
-        "aria-label",
-        "Passage " + fmtTime(seg.start_sec) + " to " + fmtTime(seg.end_sec) + ": " + (seg.transcript || "No transcript")
-      );
+      card.dataset.segmentId = seg.segment_id;
 
       const top = document.createElement("div");
       top.className = "card-top";
 
-      const tsChip = document.createElement("span");
-      tsChip.className = "ts-chip";
+      const tsChip = document.createElement("button");
+      tsChip.type = "button";
+      tsChip.className = "ts-chip seg-jump-btn";
       tsChip.textContent = fmtTime(seg.start_sec) + " – " + fmtTime(seg.end_sec);
+      tsChip.setAttribute(
+        "aria-label",
+        "Jump to passage " + fmtTime(seg.start_sec) + " to " + fmtTime(seg.end_sec) + ": " + (seg.transcript || "No transcript")
+      );
+      tsChip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        jumpTo(vid.video_id, seg.start_sec, seg.end_sec);
+      });
       top.appendChild(tsChip);
 
-      if (seg.index_source === "human_corrected") {
+      if (
+        seg.index_source === "human_corrected" ||
+        seg.index_source === "demo_sample" ||
+        seg.index_source === "unindexed"
+      ) {
+        const lbl = sourceLabel(seg.index_source);
         const badgeEl = document.createElement("span");
-        badgeEl.className = "badge badge-live";
-        badgeEl.textContent = "Edited";
+        badgeEl.className = "badge " + lbl.cls;
+        badgeEl.textContent = lbl.text;
         top.appendChild(badgeEl);
       }
 
@@ -462,17 +494,24 @@
         revertBtn.type = "button";
         revertBtn.className = "btn btn-ghost btn-sm revert-seg-btn";
         revertBtn.textContent = "Revert";
-        revertBtn.title = "Revert to original AI transcript";
+        revertBtn.title = seg.original_index_source === "iris5_live"
+          ? "Revert to original AI transcript"
+          : "Revert to original transcript";
         revertBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           revertBtn.disabled = true;
-          window.SignSeekEditor.revertSegment(vid.video_id, seg.segment_id, {
-            onUpdated: handleTranscriptUpdated,
-            onError: (msg) => {
-              showToast(msg);
-              revertBtn.disabled = false;
+          window.SignSeekEditor.revertSegment(
+            vid.video_id,
+            seg.segment_id,
+            {
+              onUpdated: handleTranscriptUpdated,
+              onError: (msg) => {
+                showToast(msg);
+                revertBtn.disabled = false;
+              },
             },
-          });
+            { originalSource: seg.original_index_source }
+          );
         });
         actions.appendChild(revertBtn);
       }
@@ -480,6 +519,7 @@
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.className = "btn btn-ghost btn-sm edit-seg-btn";
+      editBtn.dataset.segmentId = seg.segment_id;
       editBtn.textContent = "Edit";
       editBtn.title = "Edit transcript inline";
       editBtn.setAttribute("aria-expanded", "false");
@@ -504,16 +544,10 @@
           : "(Not indexed yet — click Edit to add notes, or index in Advanced Tools)");
 
       card.append(top, textEl);
-      card.addEventListener("click", () => {
+      card.addEventListener("click", (e) => {
         if (card.classList.contains("editing")) return;
+        if (e.target && e.target.closest && e.target.closest("button, form, textarea, input, a")) return;
         jumpTo(vid.video_id, seg.start_sec, seg.end_sec);
-      });
-      card.addEventListener("keydown", (e) => {
-        if (e.target !== card || card.classList.contains("editing")) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          jumpTo(vid.video_id, seg.start_sec, seg.end_sec);
-        }
       });
       els.segmentsPane.appendChild(card);
     }
@@ -546,10 +580,18 @@
           const endSec = mom.end_sec || (mom.start_sec + 6.0);
           jumpTo(mom.video_id, Math.max(0, mom.start_sec - 1.5), endSec);
         },
-        onUpdated: (updated) => {
+        onUpdated: (updated, opts = {}) => {
           const i = state.moments.findIndex((m) => m.moment_id === updated.moment_id);
           if (i >= 0) state.moments[i] = updated;
           renderMomentsViews();
+          if (opts && opts.focusMomentId) {
+            for (const btn of els.momentsPane.querySelectorAll(".edit-moment-btn")) {
+              if (btn.dataset && btn.dataset.momentId === opts.focusMomentId) {
+                btn.focus();
+                break;
+              }
+            }
+          }
           showToast("Saved moment updated.");
           if (els.searchInput.value.trim()) {
             runSearch(els.searchInput.value, false, { preserveTab: true });
@@ -658,14 +700,22 @@
       top.append(tsChip, titleEl);
 
       if (m.source_kind === "moment" || m.index_source === "saved_moment") {
+        const lbl = sourceLabel("saved_moment");
         const badgeEl = document.createElement("span");
-        badgeEl.className = "badge badge-moment";
-        badgeEl.textContent = "Saved moment";
+        badgeEl.className = "badge " + lbl.cls;
+        badgeEl.textContent = lbl.text;
         top.appendChild(badgeEl);
       } else if (m.index_source === "human_corrected") {
+        const lbl = sourceLabel("human_corrected");
         const badgeEl = document.createElement("span");
-        badgeEl.className = "badge badge-live";
-        badgeEl.textContent = "Edited";
+        badgeEl.className = "badge " + lbl.cls;
+        badgeEl.textContent = lbl.text;
+        top.appendChild(badgeEl);
+      } else if (m.index_source === "demo_sample") {
+        const lbl = sourceLabel("demo_sample");
+        const badgeEl = document.createElement("span");
+        badgeEl.className = "badge " + lbl.cls;
+        badgeEl.textContent = lbl.text;
         top.appendChild(badgeEl);
       } else if (state.searchFallback) {
         const badgeEl = document.createElement("span");
@@ -766,7 +816,9 @@
 
   let searchDebounce = null;
   let searchSeq = 0;
-  let lastSearchKey = null;
+  let completedSearchKey = null;
+  let inFlightSearchKey = null;
+  let pendingSearchJump = null;
   function searchKey(query) {
     const scope = els.searchScope.value === "current" && state.activeVideo ? state.activeVideo.video_id : "";
     return JSON.stringify([(query || "").trim(), scope]);
@@ -776,8 +828,11 @@
     searchDebounce = null;
     const seq = ++searchSeq;
     const q = (query || "").trim();
-    lastSearchKey = searchKey(q);
+    const key = searchKey(q);
+    pendingSearchJump = autoJump ? { seq, reverse: Boolean(options.reverse) } : null;
     if (!q) {
+      inFlightSearchKey = null;
+      completedSearchKey = key;
       state.matches = [];
       state.searchFallback = false;
       state.activeMatchIndex = -1;
@@ -786,6 +841,7 @@
       renderMatchesList();
       return;
     }
+    inFlightSearchKey = key;
     const scope = els.searchScope.value;
     const params = new URLSearchParams({ q });
     if (scope === "current" && state.activeVideo) {
@@ -797,10 +853,18 @@
       if (!resp.ok) throw new Error("Search failed");
       res = await resp.json();
     } catch (_) {
-      if (seq === searchSeq) showToast("Search failed — check that the local server is running.");
+      if (seq === searchSeq) {
+        inFlightSearchKey = null;
+        pendingSearchJump = null;
+        showToast("Search failed — check that the local server is running.");
+      }
       return;
     }
     if (seq !== searchSeq) return;
+    inFlightSearchKey = null;
+    completedSearchKey = key;
+    const queuedJump = pendingSearchJump && pendingSearchJump.seq === seq ? pendingSearchJump : null;
+    pendingSearchJump = null;
     state.matches = res.matches || [];
     state.searchFallback = Boolean(res.fallback);
     // Keep activeMatchIndex at -1 until the user activates a result (so first Enter picks #1).
@@ -810,7 +874,7 @@
     renderMatchesList();
     if (state.matches.length > 0) {
       if (!options.preserveTab) switchTab("matches");
-      if (autoJump) activateMatch(0);
+      if (queuedJump) activateMatch(queuedJump.reverse ? state.matches.length - 1 : 0);
     }
   }
 
@@ -883,7 +947,7 @@
   });
 
   els.timelineTrack.addEventListener("keydown", (e) => {
-    if (!state.activeVideo) return;
+    if (e.target !== els.timelineTrack || !state.activeVideo) return;
     const cur = els.videoPlayer.currentTime || 0;
     const dur = els.videoPlayer.duration || state.activeVideo.duration_sec || 0;
     const step = e.shiftKey ? 1 : 5;
@@ -1001,8 +1065,11 @@
     if (e.target === els.searchInput && e.key === "Enter") {
       e.preventDefault();
       const val = els.searchInput.value;
-      if (searchDebounce || lastSearchKey !== searchKey(val) || state.matches.length === 0) {
-        runSearch(val, true);
+      const key = searchKey(val);
+      if (inFlightSearchKey === key) {
+        pendingSearchJump = { seq: searchSeq, reverse: e.shiftKey };
+      } else if (searchDebounce || inFlightSearchKey !== null || completedSearchKey !== key || state.matches.length === 0) {
+        runSearch(val, true, { reverse: e.shiftKey });
       } else if (state.activeMatchIndex < 0) {
         activateMatch(e.shiftKey ? state.matches.length - 1 : 0);
       } else if (e.shiftKey) {
@@ -1141,7 +1208,9 @@
     clearTimeout(searchDebounce);
     searchDebounce = null;
     ++searchSeq;
-    lastSearchKey = searchKey(data.recognized_text);
+    inFlightSearchKey = null;
+    pendingSearchJump = null;
+    completedSearchKey = searchKey(data.recognized_text);
     stopCamera();
     els.signModal.classList.add("hidden");
     els.signedQueryBanner.classList.remove("hidden");
@@ -1157,6 +1226,7 @@
     }
 
     state.matches = data.search.matches || [];
+    state.searchFallback = Boolean(data.search && data.search.fallback);
     state.activeMatchIndex = state.matches.length > 0 ? 0 : -1;
     updateMatchCounter();
     renderMatchPins();
@@ -1264,7 +1334,7 @@
   });
 
   if (window.SignSeekMoments) {
-    window.SignSeekMoments.setupSaveMomentDrawer(
+    momentDrawerHandle = window.SignSeekMoments.setupSaveMomentDrawer(
       els,
       () => ({
         activeVideo: state.activeVideo,

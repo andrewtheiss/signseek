@@ -17,6 +17,7 @@ from typing import Iterator
 
 from pydantic import BaseModel, Field
 
+from . import store as store_module
 from .store import atomic_write_text
 
 try:  # POSIX cross-process locking
@@ -59,7 +60,13 @@ _LOCK_DEPTH = threading.local()
 
 @contextmanager
 def _moment_file_lock(path: Path) -> Iterator[None]:
-    """Reentrant in-process + cross-process lock around moments.json updates."""
+    """Reentrant in-process + cross-process lock around JSON file updates."""
+    shared_lock = getattr(store_module, "file_lock", None)
+    if callable(shared_lock):
+        with shared_lock(path):
+            yield
+        return
+
     resolved = str(path.resolve())
     with _LOCKS_GUARD:
         tlock = _THREAD_LOCKS.setdefault(resolved, threading.RLock())
@@ -73,6 +80,7 @@ def _moment_file_lock(path: Path) -> Iterator[None]:
         depth = depths.get(resolved, 0)
         depths[resolved] = depth + 1
         lock_fh = None
+        locked = False
         try:
             if depth == 0:
                 lock_path = path.parent / f".{path.name}.lock"
@@ -80,19 +88,26 @@ def _moment_file_lock(path: Path) -> Iterator[None]:
                 lock_fh = lock_path.open("a+b")
                 if fcntl is not None:
                     fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+                    locked = True
                 elif msvcrt is not None:  # pragma: no cover - Windows
+                    lock_fh.seek(0, os.SEEK_END)
+                    if lock_fh.tell() == 0:
+                        lock_fh.write(b"\0")
+                        lock_fh.flush()
                     lock_fh.seek(0)
                     msvcrt.locking(lock_fh.fileno(), msvcrt.LK_LOCK, 1)
+                    locked = True
             yield
         finally:
             depths[resolved] = depth
             if lock_fh is not None:
                 try:
-                    if fcntl is not None:
-                        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
-                    elif msvcrt is not None:  # pragma: no cover - Windows
-                        lock_fh.seek(0)
-                        msvcrt.locking(lock_fh.fileno(), msvcrt.LK_UNLCK, 1)
+                    if locked:
+                        if fcntl is not None:
+                            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+                        elif msvcrt is not None:  # pragma: no cover - Windows
+                            lock_fh.seek(0)
+                            msvcrt.locking(lock_fh.fileno(), msvcrt.LK_UNLCK, 1)
                 finally:
                     lock_fh.close()
 

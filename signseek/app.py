@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import tempfile
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -25,13 +27,28 @@ from .models import (
     SignQueryResponse,
     VideoRecord,
 )
-from .moments import MomentCreateRequest, MomentStore, MomentUpdateRequest, SavedMoment
+from . import store as store_module
+from .moments import MomentCreateRequest, MomentStore, MomentUpdateRequest, SavedMoment, _moment_file_lock
 from .preprocess import crop_pixels, crop_video
 from .search_engine import search_library
 from .segmenter import SegmentationConfig, segment_asl_video
 from .store import LibraryStore, export_markdown_notes, export_srt, export_vtt
 
+logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB cap
+
+
+@contextmanager
+def _lock_library_store(store: LibraryStore):
+    """Hold reentrant in-process and cross-process locks across library read-modify-write."""
+    shared_lock = getattr(store_module, "file_lock", None)
+    if callable(shared_lock):
+        with shared_lock(store.library_path):
+            yield
+        return
+    with store._locked():
+        with _moment_file_lock(store.library_path):
+            yield
 
 
 def _slugify(value: str) -> str:
@@ -61,6 +78,7 @@ def _compute_api_state(iris: SignSpeakIrisClient, telemetry_path: Path) -> tuple
     if last_entry:
         code = last_entry.get("error_code")
         status_code = last_entry.get("status_code")
+        http_err = status_code if isinstance(status_code, int) and status_code >= 400 else None
         status = last_entry.get("status")
         if status_code == 402 or code == "insufficient_credits":
             return "credits_exhausted", "Sign-Speak account has no remaining credits."
@@ -71,16 +89,19 @@ def _compute_api_state(iris: SignSpeakIrisClient, telemetry_path: Path) -> tuple
         if (
             status in {"error", "failed", "canceled"}
             or bool(last_entry.get("error"))
-            or (isinstance(status_code, int) and status_code >= 400)
+            or http_err is not None
         ):
-            err_detail = str(last_entry.get("error") or "").strip()
-            if status_code and err_detail:
-                return "error", f"Latest IRIS 5 request failed (HTTP {status_code}): {err_detail}"
-            if err_detail:
-                return "error", f"Latest IRIS 5 request failed: {err_detail}"
-            if status_code:
-                return "error", f"Latest IRIS 5 request failed (HTTP {status_code})."
-            return "error", f"Latest IRIS 5 request ended with status '{status or 'error'}'."
+            if code in {"invalid_api_key", "wrong_key_type", "missing_api_key"} or http_err in {401, 403}:
+                return "error", "Sign-Speak authentication failed. Check SIGN_SPEAK_API_KEY."
+            if code == "rate_limited" or http_err == 429:
+                return "error", "Sign-Speak rate limit reached (HTTP 429). Please retry shortly."
+            if status == "canceled":
+                return "error", "Last IRIS 5 request was canceled."
+            if http_err is not None and http_err >= 500:
+                return "error", f"Last IRIS 5 request failed (HTTP {http_err})."
+            if http_err is not None:
+                return "error", f"Last IRIS 5 request was rejected (HTTP {http_err})."
+            return "error", "Last IRIS 5 request failed."
 
     if has_completed:
         return "ready", "Connected to Sign-Speak IRIS 5."
@@ -261,6 +282,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return store.upsert(updated)
 
+    def _load_moments_for_search() -> list[SavedMoment]:
+        try:
+            return moment_store.load_all()
+        except (ValueError, OSError) as exc:
+            logger.warning("Could not load saved moments for search (%s); continuing without moments.", exc)
+            return []
+
     @app.patch("/api/videos/{video_id}/segments/{segment_id}", response_model=VideoRecord)
     def edit_segment_transcript(
         video_id: str,
@@ -271,84 +299,76 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cleaned = body.transcript.strip()
         if not cleaned:
             raise HTTPException(status_code=422, detail="Transcript cannot be empty.")
-        video = store.get(video_id)
-        if not video:
-            raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
-        found = False
-        new_segments: list[SegmentRecord] = []
-        for seg in video.segments:
-            if seg.segment_id == segment_id:
-                found = True
-                orig_transcript = seg.original_transcript
-                orig_source = seg.original_index_source
-                if orig_transcript is None:
-                    if seg.index_source != "human_corrected":
+        with _lock_library_store(store):
+            video = store.get(video_id)
+            if not video:
+                raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
+            found = False
+            new_segments: list[SegmentRecord] = []
+            for seg in video.segments:
+                if seg.segment_id == segment_id:
+                    found = True
+                    orig_transcript = seg.original_transcript
+                    orig_source = seg.original_index_source
+                    if orig_transcript is None and seg.index_source != "human_corrected":
                         orig_transcript = seg.transcript
                         orig_source = seg.index_source
-                    elif seg.reference_text is not None:
-                        orig_transcript = seg.reference_text
-                        orig_source = "iris5_live" if seg.iris_job_id else "demo_sample"
-                new_segments.append(
-                    seg.model_copy(
-                        update={
-                            "original_transcript": orig_transcript,
-                            "original_index_source": orig_source,
-                            "reference_text": seg.reference_text or seg.transcript,
-                            "transcript": cleaned,
-                            "index_source": "human_corrected",
-                        }
+                    new_segments.append(
+                        seg.model_copy(
+                            update={
+                                "original_transcript": orig_transcript,
+                                "original_index_source": orig_source,
+                                "reference_text": seg.reference_text or seg.transcript,
+                                "transcript": cleaned,
+                                "index_source": "human_corrected",
+                            }
+                        )
                     )
-                )
-            else:
-                new_segments.append(seg)
-        if not found:
-            raise HTTPException(status_code=404, detail=f"Segment '{segment_id}' not found.")
-        updated = video.model_copy(update={"segments": new_segments})
-        return store.upsert(updated)
+                else:
+                    new_segments.append(seg)
+            if not found:
+                raise HTTPException(status_code=404, detail=f"Segment '{segment_id}' not found.")
+            updated = video.model_copy(update={"segments": new_segments})
+            return store.upsert(updated)
 
     @app.post("/api/videos/{video_id}/segments/{segment_id}/revert", response_model=VideoRecord)
     def revert_segment_transcript(
         video_id: str,
         segment_id: str,
     ) -> VideoRecord:
-        """Revert a human-corrected segment back to its original AI transcript."""
-        video = store.get(video_id)
-        if not video:
-            raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
-        found = False
-        new_segments: list[SegmentRecord] = []
-        for seg in video.segments:
-            if seg.segment_id == segment_id:
-                found = True
-                if seg.original_transcript is not None:
+        """Revert a human-corrected segment back to its recorded original transcript."""
+        with _lock_library_store(store):
+            video = store.get(video_id)
+            if not video:
+                raise HTTPException(status_code=404, detail=f"Video '{video_id}' not found.")
+            found = False
+            new_segments: list[SegmentRecord] = []
+            for seg in video.segments:
+                if seg.segment_id == segment_id:
+                    found = True
+                    if seg.index_source != "human_corrected" or seg.original_transcript is None:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="This segment has no recorded original transcript to revert to.",
+                        )
                     restored_text = seg.original_transcript
-                    restored_source = seg.original_index_source or (
-                        "iris5_live" if seg.iris_job_id else "unindexed"
+                    restored_source = seg.original_index_source or "unindexed"
+                    new_segments.append(
+                        seg.model_copy(
+                            update={
+                                "transcript": restored_text,
+                                "index_source": restored_source,
+                                "original_transcript": None,
+                                "original_index_source": None,
+                            }
+                        )
                     )
-                elif seg.index_source == "human_corrected" and seg.reference_text is not None:
-                    restored_text = seg.reference_text
-                    restored_source = "iris5_live" if seg.iris_job_id else "demo_sample"
                 else:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="This segment has no original AI transcript to revert to.",
-                    )
-                new_segments.append(
-                    seg.model_copy(
-                        update={
-                            "transcript": restored_text,
-                            "index_source": restored_source,
-                            "original_transcript": None,
-                            "original_index_source": None,
-                        }
-                    )
-                )
-            else:
-                new_segments.append(seg)
-        if not found:
-            raise HTTPException(status_code=404, detail=f"Segment '{segment_id}' not found.")
-        updated = video.model_copy(update={"segments": new_segments})
-        return store.upsert(updated)
+                    new_segments.append(seg)
+            if not found:
+                raise HTTPException(status_code=404, detail=f"Segment '{segment_id}' not found.")
+            updated = video.model_copy(update={"segments": new_segments})
+            return store.upsert(updated)
 
     @app.get("/api/search", response_model=SearchResponse)
     def search_videos(
@@ -357,7 +377,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit: int = Query(default=30, ge=1, le=100),
     ) -> SearchResponse:
         videos = store.load_all()
-        moments = moment_store.load_all()
+        moments = _load_moments_for_search()
         return search_library(videos, q, video_id=video_id, limit=limit, moments=moments)
 
     @app.get("/api/moments", response_model=list[SavedMoment])
@@ -446,7 +466,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         response_format="json",
                     )
                     recognized = res.text
-                    search_res = search_library(store.load_all(), recognized, video_id=video_id)
+                    search_res = search_library(
+                        store.load_all(), recognized, video_id=video_id, moments=_load_moments_for_search()
+                    )
                     return SignQueryResponse(
                         recognized_text=recognized,
                         confidence=res.confidence,
@@ -460,7 +482,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
             else:
                 demo_text = fallback_query.strip() or "Deaf culture"
-                search_res = search_library(store.load_all(), demo_text, video_id=video_id)
+                search_res = search_library(
+                    store.load_all(), demo_text, video_id=video_id, moments=_load_moments_for_search()
+                )
                 elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
                 return SignQueryResponse(
                     recognized_text=demo_text,
